@@ -35,6 +35,8 @@ set_target_properties(sysquill_common PROPERTIES POSITION_INDEPENDENT_CODE ON)
 qt_add_executable(sysquill
     src/main.cpp
     src/format.h
+    src/nvml.cpp
+    src/nvml.h
     src/snapshot.h
     src/sampler.cpp
     src/sampler.h
@@ -93,7 +95,8 @@ target_link_libraries(sysquill PRIVATE
     Qt6::Gui
     Qt6::Widgets
     Qt6::Quick
-    Qt6::QuickControls2)
+    Qt6::QuickControls2
+    ${CMAKE_DL_LIBS})
 
 # ---------------------------------------------------------------------------
 # Small helper that runs as root (through pkexec) only when the user asks
@@ -121,7 +124,7 @@ set(CPACK_GENERATOR "DEB")
 set(CPACK_PACKAGE_NAME "sysquill")
 set(CPACK_PACKAGE_VENDOR "Sysquill")
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Live system monitor (task manager) for KDE Plasma")
-set(CPACK_PACKAGE_DESCRIPTION "Sysquill shows CPU, memory, disks, network, Intel GPU, sensors and processes live, with a searchable process list that can end processes.")
+set(CPACK_PACKAGE_DESCRIPTION "Sysquill shows CPU, memory, disks, network, GPUs (Intel, AMD and NVIDIA), sensors and processes live, with a searchable process list that can end processes.")
 set(CPACK_PACKAGING_INSTALL_PREFIX "/usr")
 set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
 set(CPACK_DEBIAN_PACKAGE_MAINTAINER "Sysquill <https://github.com/narl3yyy-svg/Sysquill>")

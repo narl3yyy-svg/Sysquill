@@ -32,7 +32,7 @@ reads `/proc` and `/sys` directly, with no background daemon and no extra tools.
 | **Memory** | Usage history, an in-use / cache / free breakdown, and swap. |
 | **Disks** | Every mounted drive with label, UUID, file system, model, HDD/SSD type, capacity, live throughput, active time, and **which processes have files open on it**. |
 | **Network** | Per-interface traffic graphs, totals, link speed, MAC and IP addresses. Virtual interfaces (Docker, bridges, VPNs) are hidden unless you ask for them. |
-| **GPU** | Intel (i915 / xe), AMD and other DRM GPUs: busy %, clocks, per-engine load (3D, video decode/encode, video enhance, copy), per-process GPU use and iGPU power. |
+| **GPU** | NVIDIA, Intel (i915 / xe), AMD and other DRM GPUs, with a picker when there is more than one: busy %, clocks, per-engine load (3D, video decode/encode, video enhance, copy), per-process GPU use, and on NVIDIA also video memory per program, temperature, power, and fan. |
 | **Sensors** | All hardware temperatures: CPU, NVMe, chipset, motherboard, Wi-Fi, and hard drives via `drivetemp`. |
 
 Refresh every 0.5, 1, 2 or 5 seconds, or pause at any time.
@@ -125,6 +125,9 @@ sysquill
   `/proc/net/dev`, and `/sys/class/{hwmon,drm,powercap}`.
 - **GPU engine load** comes from the kernel's per-client DRM statistics in
   `/proc/<pid>/fdinfo`, the same source `nvtop` and `gputop` use.
+- **NVIDIA GPUs** are read through NVML (`libnvidia-ml.so.1`, the library behind
+  `nvidia-smi`), which comes with the NVIDIA driver. Sysquill loads it at run time
+  and does not need it to build or start.
 - **Native look:** Sysquill uses the KDE desktop style when available and falls back to
   Qt's Fusion style elsewhere.
 

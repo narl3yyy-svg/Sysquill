@@ -82,7 +82,7 @@ Rectangle {
                 }
                 SparkGraph {
                     readonly property string k: del.modelData.key
-                    visible: k === "cpu" || k === "memory" || k === "disks" || k === "network" || (k === "gpu" && Sys.gpu.present)
+                    visible: k === "cpu" || k === "memory" || k === "disks" || k === "network" || (k === "gpu" && !!Sys.gpu.present)
                     Layout.preferredWidth: 46
                     Layout.preferredHeight: 26
                     grid: false

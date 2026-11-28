@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "sampler.h"
+#include "nvml.h"
 
 #include <QCollator>
 #include <QCoreApplication>
@@ -360,8 +361,9 @@ void Sampler::readProcs(Snapshot &s, double dt)
 
         if (!ex.drm.isEmpty()) {
             p.usesGpu = true;
-            QHash<QString, double> pidEngines;
+            QHash<QString, QHash<QString, double>> pidEngines;  // pdev -> engine -> %
             for (const DrmClient &c : std::as_const(ex.drm)) {
+                pidEngines[c.pdev];
                 if (seenClients.contains(c.key))
                     continue;
                 seenClients.insert(c.key);
@@ -382,7 +384,7 @@ void Sampler::readProcs(Snapshot &s, double dt)
                                 / double(qMax(1, c.capacity.value(it.key(), 1)));
                     }
                     agg[it.key()] += u;
-                    pidEngines[it.key()] += u;
+                    pidEngines[c.pdev][it.key()] += u;
                 }
                 for (auto it = c.cycles.cbegin(); it != c.cycles.cend(); ++it) {
                     known.insert(it.key());
@@ -395,13 +397,18 @@ void Sampler::readProcs(Snapshot &s, double dt)
                                 / double(qMax(1, c.capacity.value(it.key(), 1)));
                     }
                     agg[it.key()] += u;
-                    pidEngines[it.key()] += u;
+                    pidEngines[c.pdev][it.key()] += u;
                 }
                 nextDrm.insert(c.key, dp);
             }
             double g = 0;
-            for (double v : std::as_const(pidEngines))
-                g = qMax(g, v);
+            for (auto dev = pidEngines.cbegin(); dev != pidEngines.cend(); ++dev) {
+                double gd = 0;
+                for (double v : dev.value())
+                    gd = qMax(gd, v);
+                p.gpuUse.insert(dev.key(), qMin(100.0, gd));
+                g = qMax(g, gd);
+            }
             p.gpu = qMin(100.0, g);
         }
         s.procs.append(p);
@@ -677,135 +684,255 @@ void Sampler::readSensors(Snapshot &s)
 // ---------------------------------------------------------------------------
 // GPU
 
+void Sampler::probeGpus()
+{
+    m_gpuProbed = true;
+    QDir drm(QStringLiteral("/sys/class/drm"));
+    static const QRegularExpression cardRe(QStringLiteral("^card\\d+$"));
+    QStringList cards = drm.entryList({QStringLiteral("card*")}, QDir::AllEntries | QDir::System | QDir::NoDotAndDotDot);
+    cards.erase(std::remove_if(cards.begin(), cards.end(), [](const QString &c) { return !cardRe.match(c).hasMatch(); }),
+                cards.end());
+    QCollator col;
+    col.setNumericMode(true);
+    std::sort(cards.begin(), cards.end(), [&col](const QString &a, const QString &b) { return col.compare(a, b) < 0; });
+    QSet<QString> seenSlots;
+    for (const QString &card : std::as_const(cards)) {
+        const QString dev = canonical(drm.filePath(card) + QStringLiteral("/device"));
+        const QString driver = QFileInfo(canonical(dev + QStringLiteral("/driver"))).fileName();
+        if (driver.isEmpty() || driver.startsWith(QLatin1String("simple")) || driver == QLatin1String("vkms"))
+            continue;
+        GpuStatic gs;
+        gs.card = card;
+        gs.sysCard = drm.filePath(card);
+        gs.driver = driver;
+        gs.slot = QFileInfo(dev).fileName();
+        if (seenSlots.contains(gs.slot))
+            continue;
+        seenSlots.insert(gs.slot);
+        gs.integrated = driver == QLatin1String("i915") || driver == QLatin1String("xe");
+        if (driver == QLatin1String("amdgpu")) {
+            // APUs share system memory and have only a small carve-out of VRAM
+            bool ok = false;
+            const quint64 vram = readU64(dev + QStringLiteral("/mem_info_vram_total"), &ok);
+            gs.integrated = ok && vram <= (quint64(2) << 30);
+        }
+        gs.nvml = driver == QLatin1String("nvidia") && Nvml::instance().available();
+
+        QProcess lspci;
+        lspci.start(QStringLiteral("lspci"), {QStringLiteral("-mm"), QStringLiteral("-s"), gs.slot});
+        if (lspci.waitForFinished(2000)) {
+            static const QRegularExpression q(QStringLiteral("\"([^\"]*)\""));
+            QStringList fields;
+            auto it = q.globalMatch(QString::fromUtf8(lspci.readAllStandardOutput()));
+            while (it.hasNext())
+                fields.append(it.next().captured(1));
+            if (fields.size() >= 3) {
+                QString vendor = fields[1];
+                vendor.remove(QStringLiteral(" Corporation"));
+                if (vendor.contains(QLatin1String("AMD")))
+                    vendor = QStringLiteral("AMD");
+                if (vendor.contains(QLatin1String("NVIDIA")))
+                    vendor = QStringLiteral("NVIDIA");
+                gs.name = vendor + QLatin1Char(' ') + fields[2];
+            }
+        }
+        if (gs.name.isEmpty())
+            gs.name = driver.toUpper() + QStringLiteral(" GPU");
+
+        QSet<QString> &known = m_knownEngines[gs.slot];
+        if (driver == QLatin1String("i915")) {
+            for (const char *e : {"render", "video", "video-enhance", "copy"})
+                known.insert(QLatin1String(e));
+        } else if (driver == QLatin1String("xe")) {
+            for (const char *e : {"rcs", "vcs", "vecs", "bcs", "ccs"})
+                known.insert(QLatin1String(e));
+        }
+        m_gpus.append(gs);
+    }
+    // A discrete card first: it's usually the one doing the heavy work
+    std::stable_sort(m_gpus.begin(), m_gpus.end(),
+                     [](const GpuStatic &a, const GpuStatic &b) { return !a.integrated && b.integrated; });
+}
+
 void Sampler::readGpu(Snapshot &s)
 {
-    if (!m_gpu.probed) {
-        m_gpu.probed = true;
-        QDir drm(QStringLiteral("/sys/class/drm"));
-        static const QRegularExpression cardRe(QStringLiteral("^card\\d+$"));
-        QStringList cards = drm.entryList({QStringLiteral("card*")}, QDir::AllEntries | QDir::System | QDir::NoDotAndDotDot);
-        cards.erase(std::remove_if(cards.begin(), cards.end(), [](const QString &c) { return !cardRe.match(c).hasMatch(); }),
-                    cards.end());
-        QCollator col;
-        col.setNumericMode(true);
-        std::sort(cards.begin(), cards.end(), [&col](const QString &a, const QString &b) { return col.compare(a, b) < 0; });
-        for (const QString &card : std::as_const(cards)) {
-            const QString dev = canonical(drm.filePath(card) + QStringLiteral("/device"));
-            const QString driver = QFileInfo(canonical(dev + QStringLiteral("/driver"))).fileName();
-            if (driver.isEmpty() || driver.startsWith(QLatin1String("simple")) || driver == QLatin1String("vkms"))
-                continue;
-            m_gpu.present = true;
-            m_gpu.card = card;
-            m_gpu.sysCard = drm.filePath(card);
-            m_gpu.driver = driver;
-            m_gpu.slot = QFileInfo(dev).fileName();
-
-            QProcess lspci;
-            lspci.start(QStringLiteral("lspci"), {QStringLiteral("-mm"), QStringLiteral("-s"), m_gpu.slot});
-            if (lspci.waitForFinished(2000)) {
-                static const QRegularExpression q(QStringLiteral("\"([^\"]*)\""));
-                QStringList fields;
-                auto it = q.globalMatch(QString::fromUtf8(lspci.readAllStandardOutput()));
-                while (it.hasNext())
-                    fields.append(it.next().captured(1));
-                if (fields.size() >= 3) {
-                    QString vendor = fields[1];
-                    vendor.remove(QStringLiteral(" Corporation"));
-                    if (vendor.contains(QLatin1String("AMD")))
-                        vendor = QStringLiteral("AMD");
-                    if (vendor.contains(QLatin1String("NVIDIA")))
-                        vendor = QStringLiteral("NVIDIA");
-                    m_gpu.name = vendor + QLatin1Char(' ') + fields[2];
-                }
-            }
-            if (m_gpu.name.isEmpty())
-                m_gpu.name = driver.toUpper() + QStringLiteral(" GPU");
-
-            QSet<QString> &known = m_knownEngines[m_gpu.slot];
-            if (driver == QLatin1String("i915")) {
-                for (const char *e : {"render", "video", "video-enhance", "copy"})
-                    known.insert(QLatin1String(e));
-            } else if (driver == QLatin1String("xe")) {
-                for (const char *e : {"rcs", "vcs", "vecs", "bcs", "ccs"})
-                    known.insert(QLatin1String(e));
-            }
-            break;
-        }
-    }
-    if (!m_gpu.present)
+    if (!m_gpuProbed)
+        probeGpus();
+    if (m_gpus.isEmpty())
         return;
 
-    GpuSample &g = s.gpu;
-    g.present = true;
-    g.name = m_gpu.name;
-    g.driver = m_gpu.driver;
-    g.card = m_gpu.card;
-    g.slot = m_gpu.slot;
-
-    bool ok = false;
-    const QString c = m_gpu.sysCard;
-    if (m_gpu.driver == QLatin1String("i915")) {
-        quint64 v = readU64(c + QStringLiteral("/gt_act_freq_mhz"), &ok);
-        if (!ok)
-            v = readU64(c + QStringLiteral("/gt_cur_freq_mhz"), &ok);
-        if (ok)
-            g.curMhz = double(v);
-        v = readU64(c + QStringLiteral("/gt_RP0_freq_mhz"), &ok);
-        if (!ok)
-            v = readU64(c + QStringLiteral("/gt_max_freq_mhz"), &ok);
-        if (ok)
-            g.maxMhz = double(v);
-    } else if (m_gpu.driver == QLatin1String("xe")) {
-        const QString f = c + QStringLiteral("/device/tile0/gt0/freq0/");
-        quint64 v = readU64(f + QStringLiteral("act_freq"), &ok);
-        if (!ok)
-            v = readU64(f + QStringLiteral("cur_freq"), &ok);
-        if (ok)
-            g.curMhz = double(v);
-        v = readU64(f + QStringLiteral("rp0_freq"), &ok);
-        if (!ok)
-            v = readU64(f + QStringLiteral("max_freq"), &ok);
-        if (ok)
-            g.maxMhz = double(v);
-    } else if (m_gpu.driver == QLatin1String("amdgpu")) {
-        static const QRegularExpression mhzRe(QStringLiteral("(\\d+)\\s*Mhz"), QRegularExpression::CaseInsensitiveOption);
-        for (const QByteArray &l : slurp(QFile::encodeName(c + QStringLiteral("/device/pp_dpm_sclk")).constData()).split('\n')) {
-            const auto m = mhzRe.match(QString::fromLatin1(l));
-            if (!m.hasMatch())
-                continue;
-            const double v = m.captured(1).toDouble();
-            g.maxMhz = qMax(g.maxMhz, v);
-            if (l.contains('*'))
-                g.curMhz = v;
-        }
-    }
-
-    QSet<QString> engines = m_knownEngines.value(g.slot);
-    const QHash<QString, double> util = m_engineUtil.value(g.slot);
-    const QHash<QString, double> noPdev = m_engineUtil.value(QString());
-    for (auto it = util.cbegin(); it != util.cend(); ++it)
-        engines.insert(it.key());
-    for (auto it = noPdev.cbegin(); it != noPdev.cend(); ++it)
-        engines.insert(it.key());
+    QHash<int, int> procIndex;
+    for (int i = 0; i < s.procs.size(); ++i)
+        procIndex.insert(s.procs[i].pid, i);
 
     static const QStringList order = {QStringLiteral("render"), QStringLiteral("rcs"), QStringLiteral("gfx"),
                                       QStringLiteral("video"), QStringLiteral("vcs"), QStringLiteral("dec"),
                                       QStringLiteral("enc"), QStringLiteral("video-enhance"), QStringLiteral("vecs"),
                                       QStringLiteral("copy"), QStringLiteral("bcs"), QStringLiteral("compute"),
                                       QStringLiteral("ccs")};
-    QStringList sorted(engines.cbegin(), engines.cend());
-    std::sort(sorted.begin(), sorted.end(), [](const QString &a, const QString &b) {
-        const int ia = order.indexOf(a), ib = order.indexOf(b);
-        if (ia != ib)
-            return (ia < 0 ? 1000 : ia) < (ib < 0 ? 1000 : ib);
-        return a < b;
-    });
-    for (const QString &e : std::as_const(sorted)) {
-        EngineSample es;
-        es.name = e;
-        es.util = qMin(100.0, util.value(e) + noPdev.value(e));
-        g.busy = qMax(g.busy, es.util);
-        g.engines.append(es);
+    const bool single = m_gpus.size() == 1;
+
+    for (const GpuStatic &gs : std::as_const(m_gpus)) {
+        GpuSample g;
+        g.present = true;
+        g.integrated = gs.integrated;
+        g.name = gs.name;
+        g.driver = gs.driver;
+        g.card = gs.card;
+        g.slot = gs.slot;
+
+        bool ok = false;
+        const QString c = gs.sysCard;
+        if (gs.nvml) {
+            const Nvml::Reading r = Nvml::instance().read(gs.slot);
+            if (r.ok) {
+                if (!r.name.isEmpty())
+                    g.name = r.name;
+                g.driverVersion = Nvml::instance().driverVersion();
+                g.curMhz = r.curMhz;
+                g.maxMhz = r.maxMhz;
+                g.memMhz = r.memMhz;
+                g.memUtil = r.memUtil;
+                g.powerW = r.powerW;
+                g.powerLimitW = r.powerLimitW;
+                g.powerLabel = QStringLiteral("Power");
+                g.tempC = r.tempC;
+                g.fanPct = r.fanPct;
+                g.memUsed = r.memUsed;
+                g.memTotal = r.memTotal;
+                g.allProcsVisible = true;
+                const QPair<const char *, double> engines[] = {{"gfx", r.gpuUtil}, {"enc", r.encUtil}, {"dec", r.decUtil}};
+                for (const auto &e : engines) {
+                    if (e.second < 0)
+                        continue;
+                    EngineSample es;
+                    es.name = QLatin1String(e.first);
+                    es.util = qMin(100.0, e.second);
+                    g.busy = qMax(g.busy, es.util);
+                    g.engines.append(es);
+                }
+                QSet<int> pids;
+                for (auto it = r.procMem.cbegin(); it != r.procMem.cend(); ++it)
+                    pids.insert(it.key());
+                for (auto it = r.procUtil.cbegin(); it != r.procUtil.cend(); ++it)
+                    pids.insert(it.key());
+                for (int pid : std::as_const(pids)) {
+                    const auto pi = procIndex.constFind(pid);
+                    if (pi == procIndex.constEnd())
+                        continue;  // exited, or in another PID namespace
+                    GpuProc gp;
+                    gp.pid = pid;
+                    gp.util = qMin(100.0, r.procUtil.value(pid, 0.0));
+                    gp.mem = r.procMem.value(pid, -1);
+                    ProcSample &p = s.procs[pi.value()];
+                    p.usesGpu = true;
+                    p.gpuUse.insert(gs.slot, gp.util);
+                    p.gpu = qMax(p.gpu, gp.util);
+                    g.procs.append(gp);
+                }
+                if (r.tempC >= 0) {
+                    SensorSample t;
+                    t.chip = QStringLiteral("nvidia");
+                    t.device = gs.slot;
+                    t.label = g.name;
+                    t.celsius = r.tempC;
+                    s.sensors.append(t);
+                }
+                s.gpus.append(g);
+                continue;
+            }
+        }
+
+        if (gs.driver == QLatin1String("i915")) {
+            quint64 v = readU64(c + QStringLiteral("/gt_act_freq_mhz"), &ok);
+            if (!ok)
+                v = readU64(c + QStringLiteral("/gt_cur_freq_mhz"), &ok);
+            if (ok)
+                g.curMhz = double(v);
+            v = readU64(c + QStringLiteral("/gt_RP0_freq_mhz"), &ok);
+            if (!ok)
+                v = readU64(c + QStringLiteral("/gt_max_freq_mhz"), &ok);
+            if (ok)
+                g.maxMhz = double(v);
+        } else if (gs.driver == QLatin1String("xe")) {
+            const QString f = c + QStringLiteral("/device/tile0/gt0/freq0/");
+            quint64 v = readU64(f + QStringLiteral("act_freq"), &ok);
+            if (!ok)
+                v = readU64(f + QStringLiteral("cur_freq"), &ok);
+            if (ok)
+                g.curMhz = double(v);
+            v = readU64(f + QStringLiteral("rp0_freq"), &ok);
+            if (!ok)
+                v = readU64(f + QStringLiteral("max_freq"), &ok);
+            if (ok)
+                g.maxMhz = double(v);
+        } else if (gs.driver == QLatin1String("amdgpu")) {
+            static const QRegularExpression mhzRe(QStringLiteral("(\\d+)\\s*Mhz"), QRegularExpression::CaseInsensitiveOption);
+            for (const QByteArray &l : slurp(QFile::encodeName(c + QStringLiteral("/device/pp_dpm_sclk")).constData()).split('\n')) {
+                const auto m = mhzRe.match(QString::fromLatin1(l));
+                if (!m.hasMatch())
+                    continue;
+                const double v = m.captured(1).toDouble();
+                g.maxMhz = qMax(g.maxMhz, v);
+                if (l.contains('*'))
+                    g.curMhz = v;
+            }
+            quint64 v = readU64(c + QStringLiteral("/device/mem_info_vram_used"), &ok);
+            if (ok)
+                g.memUsed = qint64(v);
+            v = readU64(c + QStringLiteral("/device/mem_info_vram_total"), &ok);
+            if (ok)
+                g.memTotal = qint64(v);
+            QDir hw(c + QStringLiteral("/device/hwmon"));
+            for (const QString &h : hw.entryList({QStringLiteral("hwmon*")}, QDir::Dirs | QDir::NoDotAndDotDot)) {
+                for (const char *f : {"/power1_average", "/power1_input"}) {
+                    v = readU64(hw.filePath(h) + QLatin1String(f), &ok);
+                    if (ok) {
+                        g.powerW = double(v) / 1e6;
+                        g.powerLabel = QStringLiteral("Power");
+                        break;
+                    }
+                }
+                if (g.powerW >= 0)
+                    break;
+            }
+        }
+
+        QSet<QString> engines = m_knownEngines.value(g.slot);
+        const QHash<QString, double> util = m_engineUtil.value(g.slot);
+        const QHash<QString, double> noPdev = single ? m_engineUtil.value(QString()) : QHash<QString, double>();
+        for (auto it = util.cbegin(); it != util.cend(); ++it)
+            engines.insert(it.key());
+        for (auto it = noPdev.cbegin(); it != noPdev.cend(); ++it)
+            engines.insert(it.key());
+
+        QStringList sorted(engines.cbegin(), engines.cend());
+        std::sort(sorted.begin(), sorted.end(), [](const QString &a, const QString &b) {
+            const int ia = order.indexOf(a), ib = order.indexOf(b);
+            if (ia != ib)
+                return (ia < 0 ? 1000 : ia) < (ib < 0 ? 1000 : ib);
+            return a < b;
+        });
+        for (const QString &e : std::as_const(sorted)) {
+            EngineSample es;
+            es.name = e;
+            es.util = qMin(100.0, util.value(e) + noPdev.value(e));
+            g.busy = qMax(g.busy, es.util);
+            g.engines.append(es);
+        }
+
+        for (const ProcSample &p : std::as_const(s.procs)) {
+            auto it = p.gpuUse.constFind(g.slot);
+            if (it == p.gpuUse.constEnd() && single)
+                it = p.gpuUse.constFind(QString());
+            if (it == p.gpuUse.constEnd())
+                continue;
+            GpuProc gp;
+            gp.pid = p.pid;
+            gp.util = it.value();
+            g.procs.append(gp);
+        }
+        s.gpus.append(g);
     }
 }
 
@@ -834,8 +961,14 @@ void Sampler::readPower(Snapshot &s, double dt)
             return double(d) / 1e6 / dt;
         };
         s.cpuPowerW = watts(QStringLiteral("package-0"));
-        if (s.gpu.present)
-            s.gpu.powerW = watts(QStringLiteral("uncore"));
+        // RAPL "uncore" is the integrated Intel GPU
+        for (GpuSample &g : s.gpus) {
+            if ((g.driver == QLatin1String("i915") || g.driver == QLatin1String("xe")) && g.powerW < 0) {
+                g.powerW = watts(QStringLiteral("uncore"));
+                g.powerLabel = QStringLiteral("Power (uncore)");
+                break;
+            }
+        }
     }
     m_prevRapl = r;
 }

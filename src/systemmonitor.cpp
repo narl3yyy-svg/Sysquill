@@ -51,7 +51,7 @@ QString chipTitle(const QString &chip)
     if (chip.startsWith(QLatin1String("iwlwifi")))
         return QStringLiteral("Wi-Fi");
     if (chip == QLatin1String("amdgpu") || chip == QLatin1String("i915") || chip == QLatin1String("xe")
-        || chip == QLatin1String("nouveau"))
+        || chip == QLatin1String("nouveau") || chip == QLatin1String("nvidia"))
         return QStringLiteral("GPU");
     static const QRegularExpression superIo(QStringLiteral("^(it8\\d|nct6|f71|w83|asus|dell_smm|thinkpad)"));
     if (superIo.match(chip).hasMatch())
@@ -206,6 +206,16 @@ void SystemMonitor::setPaused(bool p)
     m_paused = p;
     QMetaObject::invokeMethod(m_sampler, [s = m_sampler, p] { s->setPaused(p); }, Qt::QueuedConnection);
     Q_EMIT pausedChanged();
+}
+
+void SystemMonitor::setGpuIndex(int i)
+{
+    if (i < 0 || i >= m_gpus.size() || i == m_gpuIndex)
+        return;
+    m_gpuIndex = i;
+    m_gpu = m_gpus[i].toMap();
+    m_gpuSlot = m_gpu.value(QStringLiteral("slot")).toString();
+    Q_EMIT updated();
 }
 
 void SystemMonitor::unlock()
@@ -430,48 +440,82 @@ void SystemMonitor::onSnapshot(const Snapshot &s)
     m_sensorGroups = groups;
     m_sensorCount = int(s.sensors.size());
 
-    // GPU
+    // GPUs
     {
-        const GpuSample &g = s.gpu;
-        push(m_hGpu, g.busy);
-        QVariantList engines;
-        for (const EngineSample &e : g.engines) {
-            QVector<double> &h = m_hEngine[e.name];
-            push(h, e.util);
-            engines.append(QVariantMap{{QStringLiteral("name"), e.name},
-                                       {QStringLiteral("label"), engineLabel(e.name)},
-                                       {QStringLiteral("util"), e.util},
-                                       {QStringLiteral("history"), toList(h)}});
-        }
-        QList<const ProcSample *> gp;
+        QHash<int, const ProcSample *> byPid;
         for (const ProcSample &p : s.procs)
-            if (p.usesGpu)
-                gp.append(&p);
-        std::sort(gp.begin(), gp.end(), [](const ProcSample *a, const ProcSample *b) {
-            if (a->gpu != b->gpu)
-                return a->gpu > b->gpu;
-            return a->name.compare(b->name, Qt::CaseInsensitive) < 0;
-        });
-        QVariantList gprocs;
-        for (const ProcSample *p : std::as_const(gp))
-            gprocs.append(QVariantMap{{QStringLiteral("pid"), p->pid},
-                                      {QStringLiteral("name"), p->name},
-                                      {QStringLiteral("user"), p->user},
-                                      {QStringLiteral("gpu"), p->gpu}});
-        m_gpu = QVariantMap{
-            {QStringLiteral("present"), g.present},
-            {QStringLiteral("name"), g.name},
-            {QStringLiteral("driver"), g.driver},
-            {QStringLiteral("card"), g.card},
-            {QStringLiteral("slot"), g.slot},
-            {QStringLiteral("curMhz"), g.curMhz},
-            {QStringLiteral("maxMhz"), g.maxMhz},
-            {QStringLiteral("busy"), g.busy},
-            {QStringLiteral("powerW"), g.powerW},
-            {QStringLiteral("engines"), engines},
-            {QStringLiteral("processes"), gprocs},
-            {QStringLiteral("history"), toList(m_hGpu)},
-        };
+            byPid.insert(p.pid, &p);
+        QVariantList gpus;
+        for (const GpuSample &g : s.gpus) {
+            QVector<double> &hist = m_hGpu[g.slot];
+            push(hist, g.busy);
+            QVariantList engines;
+            for (const EngineSample &e : g.engines) {
+                QVector<double> &h = m_hEngine[g.slot + QLatin1Char('|') + e.name];
+                push(h, e.util);
+                engines.append(QVariantMap{{QStringLiteral("name"), e.name},
+                                           {QStringLiteral("label"), engineLabel(e.name)},
+                                           {QStringLiteral("util"), e.util},
+                                           {QStringLiteral("history"), toList(h)}});
+            }
+            QList<GpuProc> gp = g.procs;
+            std::sort(gp.begin(), gp.end(), [&byPid](const GpuProc &a, const GpuProc &b) {
+                if (a.util != b.util)
+                    return a.util > b.util;
+                if (a.mem != b.mem)
+                    return a.mem > b.mem;
+                const ProcSample *pa = byPid.value(a.pid), *pb = byPid.value(b.pid);
+                return (pa ? pa->name : QString()).compare(pb ? pb->name : QString(), Qt::CaseInsensitive) < 0;
+            });
+            QVariantList gprocs;
+            bool anyMem = false;
+            for (const GpuProc &p : std::as_const(gp)) {
+                const ProcSample *ps = byPid.value(p.pid);
+                if (!ps)
+                    continue;
+                anyMem = anyMem || p.mem >= 0;
+                gprocs.append(QVariantMap{{QStringLiteral("pid"), p.pid},
+                                          {QStringLiteral("name"), ps->name},
+                                          {QStringLiteral("user"), ps->user},
+                                          {QStringLiteral("gpu"), p.util},
+                                          {QStringLiteral("mem"), double(p.mem)}});
+            }
+            gpus.append(QVariantMap{
+                {QStringLiteral("present"), g.present},
+                {QStringLiteral("integrated"), g.integrated},
+                {QStringLiteral("name"), g.name},
+                {QStringLiteral("driver"), g.driver},
+                {QStringLiteral("driverVersion"), g.driverVersion},
+                {QStringLiteral("card"), g.card},
+                {QStringLiteral("slot"), g.slot},
+                {QStringLiteral("curMhz"), g.curMhz},
+                {QStringLiteral("maxMhz"), g.maxMhz},
+                {QStringLiteral("memMhz"), g.memMhz},
+                {QStringLiteral("busy"), g.busy},
+                {QStringLiteral("memUtil"), g.memUtil},
+                {QStringLiteral("powerW"), g.powerW},
+                {QStringLiteral("powerLimitW"), g.powerLimitW},
+                {QStringLiteral("powerLabel"), g.powerLabel},
+                {QStringLiteral("tempC"), g.tempC},
+                {QStringLiteral("fanPct"), g.fanPct},
+                {QStringLiteral("memUsed"), double(g.memUsed)},
+                {QStringLiteral("memTotal"), double(g.memTotal)},
+                {QStringLiteral("allProcsVisible"), g.allProcsVisible},
+                {QStringLiteral("engines"), engines},
+                {QStringLiteral("processes"), gprocs},
+                {QStringLiteral("processMemory"), anyMem},
+                {QStringLiteral("history"), toList(hist)},
+            });
+        }
+        m_gpus = gpus;
+        m_gpuIndex = 0;
+        for (int i = 0; i < m_gpus.size(); ++i) {
+            if (m_gpus[i].toMap().value(QStringLiteral("slot")).toString() == m_gpuSlot) {
+                m_gpuIndex = i;
+                break;
+            }
+        }
+        m_gpu = m_gpus.isEmpty() ? QVariantMap{{QStringLiteral("present"), false}} : m_gpus[m_gpuIndex].toMap();
     }
 
     // Top processes for the overview

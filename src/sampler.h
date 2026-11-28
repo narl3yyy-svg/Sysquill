@@ -39,7 +39,7 @@ private:
     struct ProcPrev { quint64 start = 0, ticks = 0, rb = 0, wb = 0; bool ioOk = false; };
     struct DiskPrev { quint64 rs = 0, ws = 0, ticks = 0; };
     struct DrmPrev { QHash<QString, quint64> ns; QHash<QString, QPair<quint64, quint64>> cycles; };
-    struct GpuStatic { bool probed = false, present = false; QString name, driver, card, slot, sysCard; };
+    struct GpuStatic { bool integrated = false, nvml = false; QString name, driver, card, slot, sysCard; };
 
     void readCpu(Snapshot &s);
     void readMem(Snapshot &s);
@@ -47,6 +47,7 @@ private:
     void readDisks(Snapshot &s, double dt);
     void readNet(Snapshot &s, double dt);
     void readSensors(Snapshot &s);
+    void probeGpus();
     void readGpu(Snapshot &s);
     void readPower(Snapshot &s, double dt);
     QString userName(uint uid);
@@ -74,7 +75,8 @@ private:
     QHash<QString, quint64> m_prevRapl;
     QHash<QString, quint64> m_helperRapl;
     QHash<uint, QString> m_users;
-    GpuStatic m_gpu;
+    bool m_gpuProbed = false;
+    QList<GpuStatic> m_gpus;
 
     QPointer<QProcess> m_helper;
     QString m_helperState = QStringLiteral("off");

@@ -59,7 +59,9 @@ class SystemMonitor : public QObject
     Q_PROPERTY(QVariantList netTxHistory MEMBER m_netTxHistory NOTIFY updated)
     Q_PROPERTY(QVariantList sensorGroups MEMBER m_sensorGroups NOTIFY updated)
     Q_PROPERTY(int sensorCount MEMBER m_sensorCount NOTIFY updated)
-    Q_PROPERTY(QVariantMap gpu MEMBER m_gpu NOTIFY updated)
+    Q_PROPERTY(QVariantMap gpu MEMBER m_gpu NOTIFY updated)  // the selected GPU
+    Q_PROPERTY(QVariantList gpus MEMBER m_gpus NOTIFY updated)
+    Q_PROPERTY(int gpuIndex READ gpuIndex WRITE setGpuIndex NOTIFY updated)
     Q_PROPERTY(QVariantList topProcesses MEMBER m_topProcesses NOTIFY updated)
     Q_PROPERTY(bool privileged MEMBER m_privileged NOTIFY updated)
 
@@ -89,6 +91,8 @@ public:
     void setInterval(int ms);
     bool paused() const { return m_paused; }
     void setPaused(bool p);
+    int gpuIndex() const { return m_gpuIndex; }
+    void setGpuIndex(int i);
 
     Q_INVOKABLE void unlock();
     Q_INVOKABLE void endProcess(int pid);
@@ -135,6 +139,9 @@ private:
     QVariantList m_sensorGroups;
     int m_sensorCount = 0;
     QVariantMap m_gpu;
+    QVariantList m_gpus;
+    int m_gpuIndex = 0;
+    QString m_gpuSlot;  // keeps the selection when GPUs come and go
     QVariantList m_topProcesses;
     bool m_privileged = false;
     QString m_helperState = QStringLiteral("off");
@@ -143,7 +150,7 @@ private:
     bool m_paused = false;
 
     // History buffers
-    QVector<double> m_hCpu, m_hMem, m_hSwap, m_hDiskR, m_hDiskW, m_hNetRx, m_hNetTx, m_hGpu;
+    QVector<double> m_hCpu, m_hMem, m_hSwap, m_hDiskR, m_hDiskW, m_hNetRx, m_hNetTx;
     QHash<int, QVector<double>> m_hCores;
-    QHash<QString, QVector<double>> m_hDisk, m_hNet, m_hEngine;
+    QHash<QString, QVector<double>> m_hDisk, m_hNet, m_hEngine, m_hGpu;
 };

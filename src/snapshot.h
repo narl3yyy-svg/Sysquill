@@ -2,6 +2,7 @@
 // Plain data collected by the Sampler thread on each tick.
 #pragma once
 
+#include <QHash>
 #include <QList>
 #include <QMetaType>
 #include <QString>
@@ -26,6 +27,7 @@ struct ProcSample {
     double writeRate = -1;
     double gpu = -1;         // percent, -1 = no GPU use
     bool usesGpu = false;
+    QHash<QString, double> gpuUse;  // PCI slot ("" = unknown) -> percent on that GPU
     int threads = 0;
     int nice = 0;
     bool kernel = false;
@@ -81,17 +83,35 @@ struct EngineSample {
     double util = 0;
 };
 
+struct GpuProc {
+    int pid = 0;
+    double util = 0;
+    qint64 mem = -1;  // video memory in bytes, -1 = not reported
+};
+
 struct GpuSample {
     bool present = false;
+    bool integrated = false;
     QString name;
     QString driver;
+    QString driverVersion;
     QString card;
     QString slot;
     double curMhz = -1;
     double maxMhz = -1;
+    double memMhz = -1;
     double busy = 0;
+    double memUtil = -1;       // memory controller load, %
     QList<EngineSample> engines;
     double powerW = -1;
+    double powerLimitW = -1;
+    QString powerLabel;
+    double tempC = -1;
+    double fanPct = -1;
+    qint64 memUsed = -1;       // video memory, bytes
+    qint64 memTotal = -1;
+    bool allProcsVisible = false;  // the process list doesn't depend on permissions
+    QList<GpuProc> procs;
 };
 
 struct Snapshot {
@@ -114,7 +134,7 @@ struct Snapshot {
     double diskWrite = 0;
     QList<NetSample> nets;
     QList<SensorSample> sensors;
-    GpuSample gpu;
+    QList<GpuSample> gpus;  // the preferred (discrete) GPU first
     bool privileged = false;
 };
 

@@ -85,8 +85,15 @@ ScrollView {
                 GraphBox { Layout.fillWidth: true; Layout.preferredHeight: 90; values: Sys.gpu.history || []; color: Theme.gpu; maxValue: 100 }
                 Label {
                     text: {
-                        const e = (Sys.gpu.engines || []).find(x => x.name === "video" || x.name === "vcs")
-                        return e ? qsTr("Video engine %1 %").arg(e.util.toFixed(0)) : ""
+                        const parts = []
+                        if (Sys.gpu.memTotal > 0)
+                            parts.push(qsTr("VRAM %1 / %2").arg(Sys.formatBytes(Sys.gpu.memUsed)).arg(Sys.formatBytes(Sys.gpu.memTotal)))
+                        if (Sys.gpu.tempC >= 0)
+                            parts.push(Sys.gpu.tempC.toFixed(0) + " °C")
+                        const e = (Sys.gpu.engines || []).find(x => x.name === "video" || x.name === "vcs" || x.name === "dec")
+                        if (e)
+                            parts.push(qsTr("Video %1 %").arg(e.util.toFixed(0)))
+                        return parts.join("   ·   ")
                     }
                     color: Theme.muted
                 }

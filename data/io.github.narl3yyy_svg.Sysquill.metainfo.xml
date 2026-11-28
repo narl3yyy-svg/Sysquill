@@ -17,6 +17,13 @@
   <categories><category>System</category><category>Monitor</category></categories>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.2.0" date="2026-11-27">
+      <description>
+        <p>NVIDIA GPUs now show real load, clocks, power, temperature, fan, video memory and
+        per-program use. Computers with more than one GPU get a GPU picker, and each GPU only
+        lists the programs that use it.</p>
+      </description>
+    </release>
     <release version="0.1.0" date="2026-11-10"/>
   </releases>
 </component>

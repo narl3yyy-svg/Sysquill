@@ -11,7 +11,7 @@
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
 ![Qt 6](https://img.shields.io/badge/Qt-6-41cd52?logo=qt&logoColor=white)
 
-[Features](#features) · [Install](#install) · [Usage](#usage) · [How it works](#how-it-works) · [Building](#building-from-source)
+[Features](#features) · [What's new](#whats-new) · [Install](#install) · [Usage](#usage) · [How it works](#how-it-works) · [Building](#building-from-source)
 
 </div>
 
@@ -51,6 +51,35 @@ until Sysquill closes, and you get:
 The helper (`/usr/libexec/sysquill/sysquill-helper`) only reads `/proc` and `/sys` and can
 only send end, kill, stop and continue signals.
 
+## What's new
+
+### 0.2.0
+
+- **NVIDIA GPUs now work.** The NVIDIA driver doesn't report load through the kernel
+  statistics Sysquill used, so NVIDIA cards showed 0 % and no clocks. Sysquill now reads
+  them through NVML (the library `nvidia-smi` uses, installed with the driver):
+  graphics, video encode and video decode load, clocks, power and power limit,
+  temperature, fan, video memory, and load and video memory per program.
+- **More than one GPU.** Every GPU is listed, the discrete card first, with a picker at
+  the top of the GPU page. Each GPU only lists the programs that use it, so a laptop or
+  desktop with an Intel iGPU and a dedicated card no longer mixes the two.
+- The NVIDIA GPU temperature shows on the Sensors page, and the Overview GPU card shows
+  video memory and temperature.
+- The Intel uncore power reading is only shown for the Intel GPU it belongs to.
+- `scripts/build-deb.sh` now works after the source folder is moved or copied.
+
+Files changed for the GPU fix:
+
+| File | Change |
+|---|---|
+| [`src/nvml.h`](src/nvml.h), [`src/nvml.cpp`](src/nvml.cpp) | New. Loads `libnvidia-ml.so.1` at run time and reads the NVIDIA card. |
+| [`src/sampler.cpp`](src/sampler.cpp), [`src/sampler.h`](src/sampler.h) | Finds every GPU, reads NVIDIA cards through NVML and matches programs to the GPU they use. |
+| [`src/snapshot.h`](src/snapshot.h) | Holds a list of GPUs, with video memory, temperature, fan, power limit and per-program data. |
+| [`src/systemmonitor.cpp`](src/systemmonitor.cpp), [`src/systemmonitor.h`](src/systemmonitor.h) | Gives the UI every GPU (`Sys.gpus`) and the selected one (`Sys.gpu`, `Sys.gpuIndex`). |
+| [`qml/GpuPage.qml`](qml/GpuPage.qml) | GPU picker, video memory, temperature, power, fan and a per-program video memory column. |
+| [`qml/OverviewPage.qml`](qml/OverviewPage.qml), [`qml/Sidebar.qml`](qml/Sidebar.qml) | Video memory and temperature on the Overview card. |
+| [`CMakeLists.txt`](CMakeLists.txt) | Builds the NVML code and links `libdl`. |
+
 ## Install
 
 Sysquill needs **Kubuntu / Ubuntu 26.04 or newer** (Qt 6.5+).
@@ -80,10 +109,11 @@ sudo apt install ./build/sysquill_*_amd64.deb
 
 `--install-deps` installs the build tools with apt first; leave it out if you already have them.
 
-**Update:**
+**Update** an installed copy (run it in the folder you cloned into). apt replaces the old
+version in place; close Sysquill first, or restart it afterwards:
 
 ```bash
-cd ~/Sysquill && git pull && ./scripts/build-deb.sh && sudo apt install ./build/sysquill_*_amd64.deb
+git pull && ./scripts/build-deb.sh && sudo apt install "./$(ls -t build/sysquill_*_amd64.deb | head -1)"
 ```
 
 **Uninstall:**

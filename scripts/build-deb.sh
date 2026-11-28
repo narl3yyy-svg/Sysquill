@@ -16,6 +16,12 @@ if [[ "${1:-}" == "--install-deps" ]]; then
         qml6-module-qtquick-templates qml6-module-qtquick-window qml6-module-qtqml-workerscript
 fi
 
+# A build folder made before the checkout was moved or copied points at the old path
+if [[ -f build/CMakeCache.txt ]] && ! grep -qxF "CMAKE_HOME_DIRECTORY:INTERNAL=$PWD" build/CMakeCache.txt; then
+    echo "Build folder was made for another checkout; starting it fresh."
+    rm -rf build/CMakeCache.txt build/CMakeFiles
+fi
+
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -Wno-dev
 cmake --build build -j"$(nproc)"
 (cd build && cpack -G DEB)

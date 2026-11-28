@@ -38,6 +38,13 @@ QtObject {
         if (fraction >= 0.75) return warn
         return base === undefined ? accent : base
     }
+    // Drives get hot sooner than processors: NVMe throttles around 70-80 °C, hard disks
+    // are rated to about 60 °C
+    function driveTempColor(c) {
+        if (c >= 65) return bad
+        if (c >= 55) return warn
+        return good
+    }
     function tempColor(c) {
         if (c >= 85) return bad
         if (c >= 70) return warn

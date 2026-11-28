@@ -32,6 +32,7 @@ class SystemMonitor : public QObject
     Q_PROPERTY(double cpuMaxMhz READ cpuMaxMhz CONSTANT)
     Q_PROPERTY(QString version READ version CONSTANT)
     Q_PROPERTY(ProcessProxy *processes READ processes CONSTANT)
+    Q_PROPERTY(QVariantList systemInfo MEMBER m_systemInfo NOTIFY systemInfoChanged)  // [{label, value}]
 
     // Live values
     Q_PROPERTY(double cpuUsage MEMBER m_cpuUsage NOTIFY updated)
@@ -105,6 +106,7 @@ public:
 
 Q_SIGNALS:
     void updated();
+    void systemInfoChanged();
     void helperChanged();
     void intervalChanged();
     void pausedChanged();
@@ -113,6 +115,7 @@ Q_SIGNALS:
 private:
     void onSnapshot(const Snapshot &s);
     void readStaticInfo();
+    void rebuildSystemInfo();
 
     static SystemMonitor *s_instance;
 
@@ -124,6 +127,10 @@ private:
     QString m_hostname, m_osName, m_kernel, m_cpuModel;
     int m_logicalCpus = 1, m_physicalCores = 1;
     double m_cpuMaxMhz = -1;
+    QString m_computer, m_board, m_bios, m_desktop, m_packages;
+    double m_memTotal = 0;
+    QStringList m_gpuNames;
+    QVariantList m_systemInfo;
 
     double m_cpuUsage = 0, m_cpuMhz = -1, m_cpuTemp = -1, m_cpuPower = -1, m_uptime = 0;
     QVariantList m_cpuHistory, m_cores, m_loadAvg;

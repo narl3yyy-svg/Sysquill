@@ -4,7 +4,12 @@
 #include "procscan.h"
 #include "sampler.h"
 
+#include <QDate>
+#include <QDir>
+#include <QGuiApplication>
 #include <QJsonDocument>
+#include <QProcess>
+#include <QScreen>
 #include <QQmlEngine>
 #include <QRegularExpression>
 #include <QSet>
@@ -59,6 +64,40 @@ QString chipTitle(const QString &chip)
     if (chip.startsWith(QLatin1String("r8169")) || chip.startsWith(QLatin1String("igc")))
         return QStringLiteral("Network adapter");
     return chip;
+}
+
+QString dmi(const char *field)
+{
+    return QString::fromUtf8(procscan::readText(QStringLiteral("/sys/class/dmi/id/") + QLatin1String(field))).simplified();
+}
+
+QString shortVendor(QString v)
+{
+    static const QList<QPair<const char *, const char *>> known = {
+        {"ASUSTeK", "ASUS"}, {"Micro-Star", "MSI"}, {"Gigabyte", "Gigabyte"}, {"ASRock", "ASRock"},
+        {"Hewlett-Packard", "HP"}, {"American Megatrends", "American Megatrends"}, {"Dell", "Dell"},
+        {"LENOVO", "Lenovo"}, {"Framework", "Framework"}};
+    for (const auto &k : known)
+        if (v.startsWith(QLatin1String(k.first), Qt::CaseInsensitive))
+            return QLatin1String(k.second);
+    static const QRegularExpression tail(QStringLiteral("[ ,]*(Inc\\.?|Co\\.,? ?Ltd\\.?|Corporation|Corp\\.?|International|Ltd\\.?)$"),
+                                         QRegularExpression::CaseInsensitiveOption);
+    for (int i = 0; i < 3; ++i)
+        v.remove(tail);
+    return v.trimmed();
+}
+
+bool placeholder(const QString &v)
+{
+    static const QStringList junk = {QStringLiteral("System Product Name"), QStringLiteral("To Be Filled By O.E.M."),
+                                     QStringLiteral("Default string"), QStringLiteral("System manufacturer"),
+                                     QStringLiteral("Not Applicable"), QStringLiteral("None"), QStringLiteral("O.E.M.")};
+    return v.isEmpty() || junk.contains(v, Qt::CaseInsensitive);
+}
+
+int countEntries(const QString &dir, const QStringList &filter = {})
+{
+    return int(QDir(dir).entryList(filter, QDir::AllEntries | QDir::NoDotAndDotDot).size());
 }
 
 QString engineLabel(const QString &e)
@@ -187,6 +226,114 @@ void SystemMonitor::readStaticInfo()
     const quint64 khz = procscan::readText(QStringLiteral("/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq")).toULongLong();
     if (khz > 0)
         m_cpuMaxMhz = double(khz) / 1000.0;
+
+    // Computer, board and firmware (readable without root)
+    const QString sysVendor = dmi("sys_vendor"), product = dmi("product_name"), family = dmi("product_version");
+    if (!placeholder(product))
+        m_computer = (placeholder(sysVendor) ? QString() : shortVendor(sysVendor) + QLatin1Char(' ')) + product
+                     + (placeholder(family) || product.contains(family) ? QString() : QStringLiteral(" (") + family + QLatin1Char(')'));
+    const QString boardVendor = dmi("board_vendor"), boardName = dmi("board_name");
+    if (!placeholder(boardName))
+        m_board = (placeholder(boardVendor) ? QString() : shortVendor(boardVendor) + QLatin1Char(' ')) + boardName;
+    const QString biosVendor = dmi("bios_vendor"), biosVersion = dmi("bios_version");
+    if (!biosVersion.isEmpty()) {
+        const QDate date = QDate::fromString(dmi("bios_date"), QStringLiteral("MM/dd/yyyy"));
+        m_bios = (biosVendor.isEmpty() ? QString() : shortVendor(biosVendor) + QLatin1Char(' ')) + biosVersion
+                 + (date.isValid() ? QStringLiteral(" (") + date.toString(Qt::ISODate) + QLatin1Char(')') : QString());
+    }
+
+    for (const QByteArray &line : procscan::slurp("/proc/meminfo", 4096).split('\n')) {
+        if (line.startsWith("MemTotal:")) {
+            m_memTotal = line.mid(9).trimmed().split(' ').value(0).toDouble() * 1024.0;
+            break;
+        }
+    }
+
+    // Desktop session; Plasma's version needs plasmashell, so ask it in the background
+    const QString desktop = qEnvironmentVariable("XDG_CURRENT_DESKTOP").split(QLatin1Char(':')).value(0);
+    QString session = qEnvironmentVariable("XDG_SESSION_TYPE");
+    if (!session.isEmpty())
+        session[0] = session[0].toUpper();
+    m_desktop = desktop == QLatin1String("KDE") ? QStringLiteral("KDE Plasma") : desktop;
+    if (!session.isEmpty())
+        m_desktop += (m_desktop.isEmpty() ? QString() : QStringLiteral(" on ")) + session;
+    if (desktop == QLatin1String("KDE")) {
+        auto *proc = new QProcess(this);
+        proc->setStandardErrorFile(QProcess::nullDevice());
+        connect(proc, &QProcess::finished, this, [this, proc, session] {
+            const QString out = QString::fromUtf8(proc->readAllStandardOutput()).trimmed();
+            const QString ver = out.section(QLatin1Char(' '), -1);
+            if (!ver.isEmpty() && ver.at(0).isDigit()) {
+                m_desktop = QStringLiteral("KDE Plasma ") + ver + (session.isEmpty() ? QString() : QStringLiteral(" on ") + session);
+                rebuildSystemInfo();
+            }
+            proc->deleteLater();
+        });
+        connect(proc, &QProcess::errorOccurred, proc, &QObject::deleteLater);
+        proc->start(QStringLiteral("plasmashell"), {QStringLiteral("--version")});
+    }
+
+    QStringList pkgs;
+    const int deb = countEntries(QStringLiteral("/var/lib/dpkg/info"), {QStringLiteral("*.list")});
+    if (deb > 0)
+        pkgs << QStringLiteral("%1 (deb)").arg(deb);
+    const int flat = countEntries(QStringLiteral("/var/lib/flatpak/app"))
+                     + countEntries(QDir::homePath() + QStringLiteral("/.local/share/flatpak/app"));
+    if (flat > 0)
+        pkgs << QStringLiteral("%1 (flatpak)").arg(flat);
+    const int snaps = countEntries(QStringLiteral("/snap")) - (QFile::exists(QStringLiteral("/snap/bin")) ? 1 : 0)
+                      - (QFile::exists(QStringLiteral("/snap/README")) ? 1 : 0);
+    if (snaps > 0)
+        pkgs << QStringLiteral("%1 (snap)").arg(snaps);
+    m_packages = pkgs.join(QStringLiteral(", "));
+
+    if (auto *app = qobject_cast<QGuiApplication *>(QCoreApplication::instance())) {
+        connect(app, &QGuiApplication::screenAdded, this, [this](QScreen *) { rebuildSystemInfo(); });
+        connect(app, &QGuiApplication::screenRemoved, this, [this](QScreen *) { rebuildSystemInfo(); });
+    }
+    rebuildSystemInfo();
+}
+
+void SystemMonitor::rebuildSystemInfo()
+{
+    QVariantList rows;
+    auto add = [&rows](const QString &label, const QString &value) {
+        if (!value.isEmpty())
+            rows.append(QVariantMap{{QStringLiteral("label"), label}, {QStringLiteral("value"), value}});
+    };
+    add(tr("Computer"), m_computer);
+    add(tr("Motherboard"), m_board);
+    add(tr("BIOS"), m_bios);
+    add(tr("System"), m_osName);
+    add(tr("Kernel"), QStringLiteral("Linux %1 (%2)").arg(m_kernel, QSysInfo::currentCpuArchitecture()));
+    add(tr("Desktop"), m_desktop);
+    add(tr("Processor"), m_cpuModel);
+    add(tr("Cores"), tr("%1 cores, %2 threads").arg(m_physicalCores).arg(m_logicalCpus)
+                         + (m_cpuMaxMhz > 0 ? tr(", up to %1").arg(fmt::mhz(m_cpuMaxMhz)) : QString()));
+    add(tr("Memory"), m_memTotal > 0 ? fmt::bytes(m_memTotal) : QString());
+    add(tr("Graphics"), m_gpuNames.join(QLatin1Char('\n')));
+    // Identical screens are listed once with a count: "1920 × 1080 @ 60 Hz  ×3"
+    QStringList modes;
+    QHash<QString, int> modeCount;
+    int screenCount = 0;
+    if (qobject_cast<QGuiApplication *>(QCoreApplication::instance())) {
+        for (QScreen *sc : QGuiApplication::screens()) {
+            const QSize px = sc->size() * sc->devicePixelRatio();
+            const QString m = QStringLiteral("%1 × %2 @ %3 Hz").arg(px.width()).arg(px.height()).arg(qRound(sc->refreshRate()));
+            if (!modeCount.contains(m))
+                modes << m;
+            ++modeCount[m];
+            ++screenCount;
+        }
+    }
+    QStringList screens;
+    for (const QString &m : std::as_const(modes))
+        screens << (modeCount.value(m) > 1 ? m + QStringLiteral("  ×%1").arg(modeCount.value(m)) : m);
+    add(screenCount == 1 ? tr("Display") : tr("Displays (%1)").arg(screenCount), screens.join(QLatin1Char('\n')));
+    add(tr("Packages"), m_packages);
+    add(tr("Qt"), QString::fromLatin1(qVersion()));
+    m_systemInfo = rows;
+    Q_EMIT systemInfoChanged();
 }
 
 void SystemMonitor::setInterval(int ms)
@@ -356,6 +503,7 @@ void SystemMonitor::onSnapshot(const Snapshot &s)
             {QStringLiteral("readRate"), d.readRate},
             {QStringLiteral("writeRate"), d.writeRate},
             {QStringLiteral("busy"), d.busy},
+            {QStringLiteral("tempC"), d.tempC},
             {QStringLiteral("rotational"), d.rotational},
             {QStringLiteral("removable"), d.removable},
             {QStringLiteral("readHistory"), toList(hr)},
@@ -506,6 +654,13 @@ void SystemMonitor::onSnapshot(const Snapshot &s)
                 {QStringLiteral("processMemory"), anyMem},
                 {QStringLiteral("history"), toList(hist)},
             });
+        }
+        QStringList names;
+        for (const GpuSample &g : s.gpus)
+            names << g.name;
+        if (names != m_gpuNames) {
+            m_gpuNames = names;
+            rebuildSystemInfo();
         }
         m_gpus = gpus;
         m_gpuIndex = 0;

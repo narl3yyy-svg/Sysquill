@@ -26,11 +26,11 @@ reads `/proc` and `/sys` directly, with no background daemon and no extra tools.
 
 | Page | What it shows |
 |---|---|
-| **Overview** | CPU, memory, GPU and network at a glance, free space on every drive, the busiest processes, and host, OS, kernel and uptime. |
+| **Overview** | CPU, memory, GPU and network at a glance with CPU and GPU temperatures, free space and temperature of every drive, the busiest processes, and a system summary: motherboard, BIOS, OS, kernel, desktop and Plasma version, processor, memory, graphics cards, displays, installed packages, uptime and boot time. |
 | **Processes** | Sortable, searchable table with CPU, memory, disk read/write, GPU, threads, state and full command line. End or force-kill from the toolbar, the context menu or the <kbd>Delete</kbd> key. |
 | **CPU** | Total and per-thread usage graphs, clock speeds, package temperature and power, load average, and process and thread counts. |
 | **Memory** | Usage history, an in-use / cache / free breakdown, and swap. |
-| **Disks** | Every mounted drive with label, UUID, file system, model, HDD/SSD type, capacity, live throughput, active time, and **which processes have files open on it**. |
+| **Disks** | Every mounted drive with label, UUID, file system, model, HDD/SSD type, capacity, temperature, live throughput, active time, and **which processes have files open on it**. |
 | **Network** | Per-interface traffic graphs, totals, link speed, MAC and IP addresses. Virtual interfaces (Docker, bridges, VPNs) are hidden unless you ask for them. |
 | **GPU** | NVIDIA, Intel (i915 / xe), AMD and other DRM GPUs, with a picker when there is more than one: busy %, clocks, per-engine load (3D, video decode/encode, video enhance, copy), per-process GPU use, and on NVIDIA also video memory per program, temperature, power, and fan. |
 | **Sensors** | All hardware temperatures: CPU, NVMe, chipset, motherboard, Wi-Fi, and hard drives via `drivetemp`. |
@@ -52,6 +52,16 @@ The helper (`/usr/libexec/sysquill/sysquill-helper`) only reads `/proc` and `/sy
 only send end, kill, stop and continue signals.
 
 ## What's new
+
+### Unreleased
+
+- **Overview temperatures:** the GPU card shows the GPU temperature next to its clock, like
+  the CPU card, and its power draw. The Drives card shows each drive's temperature and the
+  hottest drive. Hard disks need the `drivetemp` module for this (see [Tips](#tips)).
+- **System summary:** the System card on the Overview now shows the motherboard, BIOS,
+  desktop and Plasma version, processor, memory, every graphics card and display,
+  installed packages, Qt version, uptime and boot time.
+- Drive temperatures also show on the Disks page.
 
 ### 0.2.0
 

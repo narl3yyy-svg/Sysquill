@@ -51,6 +51,7 @@ struct DiskSample {
     double readRate = 0;
     double writeRate = 0;
     double busy = 0;
+    double tempC = -1;       // drive temperature, -1 = not reported
     bool rotational = false;
     bool removable = false;
     QVector<int> pids;

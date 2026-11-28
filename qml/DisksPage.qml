@@ -81,6 +81,12 @@ ScrollView {
                         Stat { label: qsTr("Write"); value: Sys.formatRate(dc.d.writeRate); accent: Theme.write }
                         Stat { label: qsTr("Active time"); value: (dc.d.busy || 0).toFixed(0) + " %" }
                         Stat { label: qsTr("Type"); value: dc.d.rotational ? qsTr("Hard disk") : qsTr("SSD / flash") }
+                        Stat {
+                            visible: dc.d.tempC >= 0
+                            label: qsTr("Temperature")
+                            value: (dc.d.tempC || 0).toFixed(0) + " °C"
+                            accent: Theme.driveTempColor(dc.d.tempC)
+                        }
                     }
                     GraphBox {
                         Layout.preferredWidth: Math.min(360, page.availableWidth * 0.35)

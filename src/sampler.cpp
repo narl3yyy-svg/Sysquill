@@ -42,6 +42,23 @@ quint64 readU64(const QString &path, bool *ok = nullptr)
     return v;
 }
 
+// NVMe drives report their temperature in .../device/hwmonN, SATA drives with
+// the drivetemp module in .../device/hwmon/hwmonN. temp1 is the drive itself.
+double driveTemp(const QString &blockSys)
+{
+    for (const QString &dir : {blockSys + QStringLiteral("/device"), blockSys + QStringLiteral("/device/hwmon")}) {
+        const QDir d(dir);
+        for (const QString &h : d.entryList({QStringLiteral("hwmon*")}, QDir::Dirs | QDir::NoDotAndDotDot)) {
+            const QByteArray raw = readText(d.filePath(h) + QStringLiteral("/temp1_input"));
+            bool ok = false;
+            const qint64 milli = raw.toLongLong(&ok);
+            if (ok && !raw.isEmpty())
+                return double(milli) / 1000.0;
+        }
+    }
+    return -1;
+}
+
 QString canonical(const QString &p)
 {
     const QString c = QFileInfo(p).canonicalFilePath();
@@ -510,6 +527,7 @@ void Sampler::readDisks(Snapshot &s, double dt)
         d.model = QString::fromUtf8(readText(parentSys + QStringLiteral("/device/model"))).simplified();
         d.rotational = readText(parentSys + QStringLiteral("/queue/rotational")) == "1";
         d.removable = readText(parentSys + QStringLiteral("/removable")) == "1";
+        d.tempC = driveTemp(parentSys);
         rates(d.kname, &d.readRate, &d.writeRate, &d.busy);
 
         byDev.insert(QString::fromLatin1(mm), int(s.disks.size()));

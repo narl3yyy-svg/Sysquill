@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(sysquill
-    VERSION 0.2.0
+    VERSION 0.2.1
     DESCRIPTION "A live system monitor for KDE Plasma"
     HOMEPAGE_URL "https://github.com/narl3yyy-svg/Sysquill"
     LANGUAGES CXX)

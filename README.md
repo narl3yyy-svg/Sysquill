@@ -53,7 +53,7 @@ only send end, kill, stop and continue signals.
 
 ## What's new
 
-### Unreleased
+### 0.2.1
 
 - **Crash fix for NVIDIA systems.** Sysquill could crash after running for a while (hours to
   a day) on computers with an NVIDIA card. Loading NVML into the window's process also

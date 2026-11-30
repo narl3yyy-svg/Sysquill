@@ -17,6 +17,14 @@
   <categories><category>System</category><category>Monitor</category></categories>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.2.1" date="2026-11-29">
+      <description>
+        <p>Fixes a crash on computers with an NVIDIA card after Sysquill had been running for
+        a while. NVIDIA readings now come from a separate helper process. Sysquill also no
+        longer takes every reading twice, and a rare crash in the process list is fixed.</p>
+        <p>The Overview shows GPU and drive temperatures and a fuller system summary.</p>
+      </description>
+    </release>
     <release version="0.2.0" date="2026-11-27">
       <description>
         <p>NVIDIA GPUs now show real load, clocks, power, temperature, fan, video memory and

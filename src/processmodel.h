@@ -31,6 +31,8 @@ public:
     static bool isNumeric(int column);
 
 private:
+    void rebuildIndex();
+
     QList<ProcSample> m_rows;
     QHash<int, int> m_index;
 };

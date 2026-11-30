@@ -72,7 +72,9 @@ class SystemMonitor : public QObject
     Q_PROPERTY(bool paused READ paused WRITE setPaused NOTIFY pausedChanged)
 
 public:
-    explicit SystemMonitor(QObject *parent = nullptr);
+    // No default argument: QML would build its own instance with it instead
+    // of calling create(), and run a second sampler next to this one
+    explicit SystemMonitor(QObject *parent);
     ~SystemMonitor() override;
 
     static SystemMonitor *create(QQmlEngine *, QJSEngine *);

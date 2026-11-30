@@ -1,10 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "nvml.h"
 
+#include <QCoreApplication>
 #include <QDateTime>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QList>
+#include <QProcess>
 #include <QVector>
 
+#include <cstdio>
 #include <dlfcn.h>
 
 namespace {
@@ -30,9 +35,7 @@ struct nvmlProcessInfo_t {  // layout shared by the _v2 and _v3 calls
     unsigned long long usedGpuMemory;
     unsigned int gpuInstanceId, computeInstanceId;
 };
-} // namespace
-
-struct Nvml::Api {
+struct Api {
     void *lib = nullptr;
     nvmlReturn_t (*init)() = nullptr;
     nvmlReturn_t (*driverVersion)(char *, unsigned int) = nullptr;
@@ -53,11 +56,25 @@ struct Nvml::Api {
     nvmlReturn_t (*computeProcs)(nvmlDevice_t, unsigned int *, nvmlProcessInfo_t *) = nullptr;
 };
 
-Nvml &Nvml::instance()
+// Direct use of libnvidia-ml. Only ever runs inside the worker process.
+class NvmlLib
 {
-    static Nvml n;
-    return n;
-}
+public:
+    bool load();
+    QString driverVersion() const { return m_driverVersion; }
+    Nvml::Reading read(const QString &pciSlot);
+
+private:
+    void *device(const QString &pciSlot);
+
+    Api *m_api = nullptr;
+    bool m_tried = false;
+    QString m_driverVersion;
+    QHash<QString, void *> m_devices;
+    struct ProcLoad { double util = 0; qint64 seenMs = 0; };
+    QHash<QString, unsigned long long> m_lastSeen;  // pci slot -> last process sample timestamp
+    QHash<QString, QHash<int, ProcLoad>> m_procLoad;  // pci slot -> pid -> latest sample
+};
 
 template<typename F>
 static void bind(void *lib, F &fn, std::initializer_list<const char *> names)
@@ -70,7 +87,7 @@ static void bind(void *lib, F &fn, std::initializer_list<const char *> names)
     }
 }
 
-bool Nvml::load()
+bool NvmlLib::load()
 {
     if (m_tried)
         return m_api != nullptr;
@@ -109,18 +126,7 @@ bool Nvml::load()
     return true;
 }
 
-bool Nvml::available()
-{
-    return load();
-}
-
-QString Nvml::driverVersion()
-{
-    load();
-    return m_driverVersion;
-}
-
-void *Nvml::device(const QString &pciSlot)
+void *NvmlLib::device(const QString &pciSlot)
 {
     auto it = m_devices.constFind(pciSlot);
     if (it != m_devices.constEnd())
@@ -132,9 +138,9 @@ void *Nvml::device(const QString &pciSlot)
     return d;
 }
 
-Nvml::Reading Nvml::read(const QString &pciSlot)
+Nvml::Reading NvmlLib::read(const QString &pciSlot)
 {
-    Reading r;
+    Nvml::Reading r;
     if (!load())
         return r;
     const auto d = static_cast<nvmlDevice_t>(device(pciSlot));
@@ -241,4 +247,193 @@ Nvml::Reading Nvml::read(const QString &pciSlot)
         }
     }
     return r;
+}
+
+} // namespace
+
+// ---------------------------------------------------------------------------
+// Transport between worker and client: one compact JSON object per line.
+
+static QJsonObject encode(const Nvml::Reading &r)
+{
+    QJsonObject procUtil, procMem;
+    for (auto it = r.procUtil.constBegin(); it != r.procUtil.constEnd(); ++it)
+        procUtil.insert(QString::number(it.key()), it.value());
+    for (auto it = r.procMem.constBegin(); it != r.procMem.constEnd(); ++it)
+        procMem.insert(QString::number(it.key()), double(it.value()));
+    return {
+        {QStringLiteral("ok"), r.ok},
+        {QStringLiteral("name"), r.name},
+        {QStringLiteral("gpu"), r.gpuUtil},
+        {QStringLiteral("mem"), r.memUtil},
+        {QStringLiteral("enc"), r.encUtil},
+        {QStringLiteral("dec"), r.decUtil},
+        {QStringLiteral("mhz"), r.curMhz},
+        {QStringLiteral("maxMhz"), r.maxMhz},
+        {QStringLiteral("memMhz"), r.memMhz},
+        {QStringLiteral("w"), r.powerW},
+        {QStringLiteral("wLimit"), r.powerLimitW},
+        {QStringLiteral("temp"), r.tempC},
+        {QStringLiteral("fan"), r.fanPct},
+        {QStringLiteral("memUsed"), double(r.memUsed)},
+        {QStringLiteral("memTotal"), double(r.memTotal)},
+        {QStringLiteral("procUtil"), procUtil},
+        {QStringLiteral("procMem"), procMem},
+    };
+}
+
+static Nvml::Reading decode(const QJsonObject &o)
+{
+    Nvml::Reading r;
+    r.ok = o.value(QStringLiteral("ok")).toBool();
+    if (!r.ok)
+        return r;
+    auto num = [&o](const char *k) { return o.value(QLatin1String(k)).toDouble(-1); };
+    r.name = o.value(QStringLiteral("name")).toString();
+    r.gpuUtil = num("gpu");
+    r.memUtil = num("mem");
+    r.encUtil = num("enc");
+    r.decUtil = num("dec");
+    r.curMhz = num("mhz");
+    r.maxMhz = num("maxMhz");
+    r.memMhz = num("memMhz");
+    r.powerW = num("w");
+    r.powerLimitW = num("wLimit");
+    r.tempC = num("temp");
+    r.fanPct = num("fan");
+    r.memUsed = qint64(num("memUsed"));
+    r.memTotal = qint64(num("memTotal"));
+    const QJsonObject pu = o.value(QStringLiteral("procUtil")).toObject();
+    for (auto it = pu.constBegin(); it != pu.constEnd(); ++it)
+        r.procUtil.insert(it.key().toInt(), it.value().toDouble());
+    const QJsonObject pm = o.value(QStringLiteral("procMem")).toObject();
+    for (auto it = pm.constBegin(); it != pm.constEnd(); ++it)
+        r.procMem.insert(it.key().toInt(), qint64(it.value().toDouble(-1)));
+    return r;
+}
+
+static void writeLine(const QJsonObject &o)
+{
+    const QByteArray out = QJsonDocument(o).toJson(QJsonDocument::Compact) + '\n';
+    fwrite(out.constData(), 1, size_t(out.size()), stdout);
+    fflush(stdout);
+}
+
+// ---------------------------------------------------------------------------
+// Worker process
+
+int Nvml::runWorker()
+{
+    NvmlLib lib;
+    const bool ok = lib.load();
+    writeLine({{QStringLiteral("ok"), ok}, {QStringLiteral("driver"), lib.driverVersion()}});
+    if (!ok)
+        return 1;
+    char buf[512];
+    while (fgets(buf, sizeof buf, stdin)) {
+        const QByteArray line = QByteArray(buf).trimmed();
+        if (line.startsWith("read "))
+            writeLine(encode(lib.read(QString::fromLatin1(line.mid(5)))));
+        else if (line == "quit")
+            break;
+        else
+            writeLine({{QStringLiteral("ok"), false}});
+    }
+    return 0;
+}
+
+// ---------------------------------------------------------------------------
+// Client
+
+namespace {
+constexpr int RetryDelayMs = 10000;
+}
+
+Nvml::~Nvml()
+{
+    stopWorker();
+}
+
+void Nvml::stopWorker()
+{
+    if (!m_proc)
+        return;
+    if (m_proc->state() == QProcess::Running) {
+        m_proc->write("quit\n");
+        m_proc->closeWriteChannel();
+        if (!m_proc->waitForFinished(500)) {
+            m_proc->kill();
+            m_proc->waitForFinished(500);
+        }
+    }
+    delete m_proc;
+    m_proc = nullptr;
+}
+
+bool Nvml::ensureWorker()
+{
+    if (m_absent)
+        return false;
+    if (m_proc && m_proc->state() == QProcess::Running)
+        return true;
+    stopWorker();
+    if (m_retry.isValid() && m_retry.elapsed() < RetryDelayMs)
+        return false;
+    m_retry.invalidate();
+
+    m_proc = new QProcess;
+    m_proc->setProcessChannelMode(QProcess::SeparateChannels);
+    m_proc->setStandardErrorFile(QProcess::nullDevice());
+    m_proc->start(QCoreApplication::applicationFilePath(), {QStringLiteral("--nvml-worker")});
+    // nvmlInit can take a few seconds while the driver wakes the GPU up
+    const QJsonObject hello = QJsonDocument::fromJson(request({}, 10000)).object();
+    if (!hello.value(QStringLiteral("ok")).toBool()) {
+        // The worker ran and found no usable NVML: nothing to retry. If it
+        // never answered, try again later.
+        if (hello.contains(QStringLiteral("ok")) && !m_everWorked)
+            m_absent = true;
+        stopWorker();
+        m_retry.start();
+        return false;
+    }
+    m_everWorked = true;
+    m_driverVersion = hello.value(QStringLiteral("driver")).toString();
+    return true;
+}
+
+// Sends one request line (none for the greeting) and waits for one line back.
+QByteArray Nvml::request(const QByteArray &line, int timeoutMs)
+{
+    if (!m_proc)
+        return {};
+    if (!line.isEmpty())
+        m_proc->write(line + '\n');
+    QElapsedTimer t;
+    t.start();
+    while (!m_proc->canReadLine()) {
+        const int remaining = timeoutMs - int(t.elapsed());
+        if (remaining <= 0 || m_proc->state() == QProcess::NotRunning || !m_proc->waitForReadyRead(remaining))
+            return {};
+    }
+    return m_proc->readLine().trimmed();
+}
+
+bool Nvml::available()
+{
+    return ensureWorker();
+}
+
+Nvml::Reading Nvml::read(const QString &pciSlot)
+{
+    if (!ensureWorker())
+        return {};
+    const QByteArray reply = request("read " + pciSlot.toLatin1(), 3000);
+    const QJsonDocument doc = QJsonDocument::fromJson(reply);
+    if (!doc.isObject()) {
+        // Hung or crashed: drop it and start a fresh one after a pause
+        stopWorker();
+        m_retry.start();
+        return {};
+    }
+    return decode(doc.object());
 }

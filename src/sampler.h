@@ -2,6 +2,7 @@
 // Collects everything from /proc and /sys on a worker thread.
 #pragma once
 
+#include "nvml.h"
 #include "procscan.h"
 #include "snapshot.h"
 
@@ -77,6 +78,7 @@ private:
     QHash<uint, QString> m_users;
     bool m_gpuProbed = false;
     QList<GpuStatic> m_gpus;
+    Nvml m_nvml;
 
     QPointer<QProcess> m_helper;
     QString m_helperState = QStringLiteral("off");

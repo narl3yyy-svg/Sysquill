@@ -734,7 +734,7 @@ void Sampler::probeGpus()
             const quint64 vram = readU64(dev + QStringLiteral("/mem_info_vram_total"), &ok);
             gs.integrated = ok && vram <= (quint64(2) << 30);
         }
-        gs.nvml = driver == QLatin1String("nvidia") && Nvml::instance().available();
+        gs.nvml = driver == QLatin1String("nvidia") && m_nvml.available();
 
         QProcess lspci;
         lspci.start(QStringLiteral("lspci"), {QStringLiteral("-mm"), QStringLiteral("-s"), gs.slot});
@@ -802,11 +802,11 @@ void Sampler::readGpu(Snapshot &s)
         bool ok = false;
         const QString c = gs.sysCard;
         if (gs.nvml) {
-            const Nvml::Reading r = Nvml::instance().read(gs.slot);
+            const Nvml::Reading r = m_nvml.read(gs.slot);
             if (r.ok) {
                 if (!r.name.isEmpty())
                     g.name = r.name;
-                g.driverVersion = Nvml::instance().driverVersion();
+                g.driverVersion = m_nvml.driverVersion();
                 g.curMhz = r.curMhz;
                 g.maxMhz = r.maxMhz;
                 g.memMhz = r.memMhz;

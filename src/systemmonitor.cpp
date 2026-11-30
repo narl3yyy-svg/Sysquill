@@ -185,7 +185,7 @@ SystemMonitor::~SystemMonitor()
 SystemMonitor *SystemMonitor::create(QQmlEngine *, QJSEngine *)
 {
     if (!s_instance)
-        s_instance = new SystemMonitor;
+        s_instance = new SystemMonitor(nullptr);
     QJSEngine::setObjectOwnership(s_instance, QJSEngine::CppOwnership);
     return s_instance;
 }

@@ -134,7 +134,9 @@ QVariant ProcessModel::data(const QModelIndex &index, int role) const
 const ProcSample *ProcessModel::byPid(int pid) const
 {
     auto it = m_index.constFind(pid);
-    return it == m_index.constEnd() ? nullptr : &m_rows.at(it.value());
+    if (it == m_index.constEnd() || it.value() < 0 || it.value() >= m_rows.size() || m_rows.at(it.value()).pid != pid)
+        return nullptr;
+    return &m_rows.at(it.value());
 }
 
 void ProcessModel::update(const QList<ProcSample> &procs)
@@ -156,6 +158,7 @@ void ProcessModel::update(const QList<ProcSample> &procs)
             --first;
         beginRemoveRows({}, first, r);
         m_rows.remove(first, r - first + 1);
+        rebuildIndex();  // views and the proxy may look rows up from the signals
         endRemoveRows();
         r = first - 1;
     }
@@ -177,10 +180,15 @@ void ProcessModel::update(const QList<ProcSample> &procs)
     if (!added.isEmpty()) {
         beginInsertRows({}, int(m_rows.size()), int(m_rows.size() + added.size()) - 1);
         m_rows.append(added);
+        rebuildIndex();
         endInsertRows();
     }
+}
 
+void ProcessModel::rebuildIndex()
+{
     m_index.clear();
+    m_index.reserve(m_rows.size());
     for (int i = 0; i < m_rows.size(); ++i)
         m_index.insert(m_rows[i].pid, i);
 }

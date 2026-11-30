@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "nvml.h"
 #include "systemmonitor.h"
 
 #include <QApplication>
@@ -45,6 +46,11 @@ public:
 
 int main(int argc, char *argv[])
 {
+    // NVIDIA readings run in a child process that never touches the display
+    // or the GPU drivers that draw the window (see nvml.h)
+    if (argc == 2 && qstrcmp(argv[1], "--nvml-worker") == 0)
+        return Nvml::runWorker();
+
     QApplication app(argc, argv);
     QApplication::setApplicationName(QStringLiteral("sysquill"));
     QApplication::setApplicationDisplayName(QStringLiteral("Sysquill"));

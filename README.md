@@ -55,6 +55,16 @@ only send end, kill, stop and continue signals.
 
 ### Unreleased
 
+- **Crash fix for NVIDIA systems.** Sysquill could crash after running for a while (hours to
+  a day) on computers with an NVIDIA card. Loading NVML into the window's process also
+  loaded CUDA next to the NVIDIA OpenGL driver drawing the window, and memory got
+  corrupted. NVML now runs in a small separate process (`sysquill --nvml-worker`, started
+  and stopped automatically), and if it ever fails it is restarted without affecting the
+  window.
+- **Half the background work.** Sysquill accidentally ran two copies of its sampler, so
+  every reading was taken twice. Only one runs now.
+- Fixed a rare crash in the process list when processes exit while it updates.
+- **`./install.sh`** builds and installs Sysquill in one step (see [From source](#from-source)).
 - **Overview temperatures:** the GPU card shows the GPU temperature next to its clock, like
   the CPU card, and its power draw. The Drives card shows each drive's temperature and the
   hottest drive. Hard disks need the `drivetemp` module for this (see [Tips](#tips)).
@@ -113,24 +123,36 @@ apt installs the Qt packages Sysquill needs automatically.
 ```bash
 git clone https://github.com/narl3yyy-svg/Sysquill.git
 cd Sysquill
-./scripts/build-deb.sh --install-deps
-sudo apt install ./build/sysquill_*_amd64.deb
+./install.sh
 ```
 
-`--install-deps` installs the build tools with apt first; leave it out if you already have them.
+`install.sh` installs any missing build tools with apt, builds Sysquill as a `.deb` and
+installs it with apt, which also pulls in the Qt packages it needs. Run it as your normal
+user (not with `sudo`); it asks for your password when it needs it.
 
-**Update** an installed copy (run it in the folder you cloned into). apt replaces the old
-version in place; close Sysquill first, or restart it afterwards:
+| Command | What it does |
+|---|---|
+| `./install.sh` | Install missing build tools, build, and install |
+| `./install.sh --skip-deps` | Build and install without checking the build tools |
+| `./install.sh --uninstall` | Remove Sysquill |
+
+**Update** an installed copy (run it in the folder you cloned into). The new version
+replaces the old one; close Sysquill first, or restart it afterwards:
 
 ```bash
-git pull && ./scripts/build-deb.sh && sudo apt install "./$(ls -t build/sysquill_*_amd64.deb | head -1)"
+git pull && ./install.sh
 ```
 
 **Uninstall:**
 
 ```bash
-sudo apt remove sysquill
+./install.sh --uninstall
 ```
+
+or `sudo apt remove sysquill` from anywhere.
+
+To only build the `.deb` (for example to install it on another computer), run
+`./scripts/build-deb.sh`; the package ends up in `build/`.
 
 ## Usage
 
@@ -166,8 +188,10 @@ sysquill
 - **GPU engine load** comes from the kernel's per-client DRM statistics in
   `/proc/<pid>/fdinfo`, the same source `nvtop` and `gputop` use.
 - **NVIDIA GPUs** are read through NVML (`libnvidia-ml.so.1`, the library behind
-  `nvidia-smi`), which comes with the NVIDIA driver. Sysquill loads it at run time
-  and does not need it to build or start.
+  `nvidia-smi`), which comes with the NVIDIA driver. Sysquill does not need it to build or
+  start. NVML is loaded in a small child process (`sysquill --nvml-worker`) rather than in
+  the window's process, so the CUDA libraries it brings in never share memory with the
+  graphics driver drawing the window; readings come back as one JSON line per request.
 - **Native look:** Sysquill uses the KDE desktop style when available and falls back to
   Qt's Fusion style elsewhere.
 

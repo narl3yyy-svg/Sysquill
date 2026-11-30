@@ -1,0 +1,60 @@
+# Changelog
+
+All notable changes to Sysquill. Versions follow [semantic versioning](https://semver.org).
+Downloads are on the [releases page](https://github.com/narl3yyy-svg/Sysquill/releases).
+
+## 0.2.2 — 2026-11-29
+
+### Fixed
+- The GPU stats no longer jump around. The row reflowed whenever a value changed width
+  (for example a clock going from 585 MHz to 1.86 GHz), which pushed the PCI slot back and
+  forth between the end of the row and the next line. Every stat now keeps a steady width,
+  and the PCI slot sits on its own line under **Busy**. The same applies to the stat rows on
+  the CPU, Memory and Disks pages.
+- Clocks no longer flash `-2147483648 MHz` for a moment before the first reading arrives.
+
+### Improved for long runs
+- Graph histories of drives and network interfaces that disappear (USB drives, container
+  and VPN interfaces) are now dropped instead of being kept forever.
+- The process list only re-sorts while the Processes page is open.
+- Graphs on pages that aren't shown skip their work until the page is opened.
+
+## 0.2.1 — 2026-11-29
+
+### Fixed
+- **Crash on NVIDIA systems after running for a while.** Loading NVML into the window's
+  process also loaded CUDA next to the NVIDIA OpenGL driver that draws the window, and
+  memory got corrupted. NVML now runs in a small helper process
+  (`sysquill --nvml-worker`, started and stopped automatically), which is restarted if it
+  ever fails without affecting the window.
+- Sysquill ran two copies of its sampler, so every reading was taken twice. Only one runs
+  now, halving the background work.
+- A rare crash in the process list when processes exit during an update.
+
+### Added
+- `install.sh` builds and installs Sysquill in one step.
+- GPU temperature and power draw on the Overview GPU card.
+- Drive temperatures on the Overview and Disks pages, with the hottest drive in the Drives
+  card header.
+- A fuller system summary on the Overview: motherboard, BIOS, desktop and Plasma version,
+  processor, memory, every graphics card and display, installed packages, Qt version,
+  uptime and boot time.
+
+## 0.2.0 — 2026-11-27
+
+### Added
+- **NVIDIA GPUs.** Load, video encode and decode, clocks, power and power limit,
+  temperature, fan, video memory, and per-program load and video memory, read through NVML
+  (the library behind `nvidia-smi`).
+- **More than one GPU.** Every GPU is listed, the discrete card first, with a picker on the
+  GPU page. Each GPU lists only the programs that use it.
+- NVIDIA GPU temperature on the Sensors page; video memory and temperature on the Overview.
+
+### Fixed
+- The Intel uncore power reading only shows for the Intel GPU it belongs to.
+- `scripts/build-deb.sh` works after the source folder is moved or copied.
+
+## 0.1.0 — 2026-11-10
+
+First release: Overview, Processes, CPU, Memory, Disks, Network, GPU and Sensors pages,
+ending processes, and the optional polkit helper that shows every user's processes.

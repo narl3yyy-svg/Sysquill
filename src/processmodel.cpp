@@ -225,6 +225,14 @@ void ProcessProxy::setShowKernel(bool on)
     Q_EMIT countChanged();
 }
 
+void ProcessProxy::setLive(bool on)
+{
+    if (on == dynamicSortFilter())
+        return;
+    setDynamicSortFilter(on);  // turning it on sorts and filters again right away
+    Q_EMIT liveChanged();
+}
+
 void ProcessProxy::sortBy(int column)
 {
     Qt::SortOrder order;

@@ -33,8 +33,22 @@ static double niceCeil(double v)
     return n * e;
 }
 
+void SparkGraph::itemChange(ItemChange change, const ItemChangeData &value)
+{
+    QQuickPaintedItem::itemChange(change, value);
+    if (change == ItemVisibleHasChanged && value.boolValue && m_stale)
+        recompute();
+}
+
 void SparkGraph::recompute()
 {
+    // Graphs on the pages that aren't shown get new data every tick too;
+    // skip the work until they are on screen again.
+    if (!isVisible()) {
+        m_stale = true;
+        return;
+    }
+    m_stale = false;
     m_d1 = toVec(m_values);
     m_d2 = toVec(m_values2);
     double mx = m_maxValue;

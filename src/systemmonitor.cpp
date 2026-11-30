@@ -32,6 +32,22 @@ void push(QVector<double> &h, double v)
         h.remove(0, h.size() - kHistory);
 }
 
+// History of a device that comes and goes (a USB drive, a container's
+// network interface). Every key used this tick is remembered so the ones
+// that disappeared can be dropped, or the tables would keep growing on a
+// long run.
+QVector<double> &history(QHash<QString, QVector<double>> &table, QSet<QString> &used, const QString &key)
+{
+    used.insert(key);
+    return table[key];
+}
+
+void keepOnly(QHash<QString, QVector<double>> &table, const QSet<QString> &used)
+{
+    for (auto it = table.begin(); it != table.end();)
+        it = used.contains(it.key()) ? std::next(it) : table.erase(it);
+}
+
 QVariantList toList(const QVector<double> &h)
 {
     QVariantList l;
@@ -408,6 +424,8 @@ QString SystemMonitor::debugDump() const
 
 void SystemMonitor::onSnapshot(const Snapshot &s)
 {
+    QSet<QString> usedDisk, usedNet, usedGpu, usedEngine;
+
     // CPU
     m_cpuUsage = s.cpuUsage;
     push(m_hCpu, s.cpuUsage);
@@ -464,8 +482,8 @@ void SystemMonitor::onSnapshot(const Snapshot &s)
     // Disks
     QVariantList disks;
     for (const DiskSample &d : s.disks) {
-        QVector<double> &hr = m_hDisk[d.kname + QStringLiteral(":r")];
-        QVector<double> &hw = m_hDisk[d.kname + QStringLiteral(":w")];
+        QVector<double> &hr = history(m_hDisk, usedDisk, d.kname + QStringLiteral(":r"));
+        QVector<double> &hw = history(m_hDisk, usedDisk, d.kname + QStringLiteral(":w"));
         push(hr, d.readRate);
         push(hw, d.writeRate);
         QList<const ProcSample *> users;
@@ -524,8 +542,8 @@ void SystemMonitor::onSnapshot(const Snapshot &s)
     double rx = 0, tx = 0, rxAll = 0, txAll = 0;
     bool anyPhysical = false;
     for (const NetSample &n : s.nets) {
-        QVector<double> &hr = m_hNet[n.name + QStringLiteral(":rx")];
-        QVector<double> &ht = m_hNet[n.name + QStringLiteral(":tx")];
+        QVector<double> &hr = history(m_hNet, usedNet, n.name + QStringLiteral(":rx"));
+        QVector<double> &ht = history(m_hNet, usedNet, n.name + QStringLiteral(":tx"));
         push(hr, n.rxRate);
         push(ht, n.txRate);
         rxAll += n.rxRate;
@@ -595,11 +613,11 @@ void SystemMonitor::onSnapshot(const Snapshot &s)
             byPid.insert(p.pid, &p);
         QVariantList gpus;
         for (const GpuSample &g : s.gpus) {
-            QVector<double> &hist = m_hGpu[g.slot];
+            QVector<double> &hist = history(m_hGpu, usedGpu, g.slot);
             push(hist, g.busy);
             QVariantList engines;
             for (const EngineSample &e : g.engines) {
-                QVector<double> &h = m_hEngine[g.slot + QLatin1Char('|') + e.name];
+                QVector<double> &h = history(m_hEngine, usedEngine, g.slot + QLatin1Char('|') + e.name);
                 push(h, e.util);
                 engines.append(QVariantMap{{QStringLiteral("name"), e.name},
                                            {QStringLiteral("label"), engineLabel(e.name)},
@@ -692,6 +710,11 @@ void SystemMonitor::onSnapshot(const Snapshot &s)
                                    {QStringLiteral("rss"), double(all[i]->rss)}});
         m_topProcesses = top;
     }
+
+    keepOnly(m_hDisk, usedDisk);
+    keepOnly(m_hNet, usedNet);
+    keepOnly(m_hGpu, usedGpu);
+    keepOnly(m_hEngine, usedEngine);
 
     m_privileged = s.privileged;
     m_model->update(s.procs);

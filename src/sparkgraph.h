@@ -25,6 +25,9 @@ class SparkGraph : public QQuickPaintedItem
 public:
     explicit SparkGraph(QQuickItem *parent = nullptr);
     void paint(QPainter *painter) override;
+
+protected:
+    void itemChange(ItemChange change, const ItemChangeData &value) override;
     double effectiveMax() const { return m_effMax; }
 
 Q_SIGNALS:
@@ -46,4 +49,5 @@ private:
     int m_capacity = 120;
     bool m_grid = true;
     double m_lineWidth = 1.6;
+    bool m_stale = false;  // data changed while hidden
 };

@@ -52,19 +52,21 @@ ScrollView {
             Flow {
                 Layout.fillWidth: true
                 spacing: 32
-                Stat { label: qsTr("Busy"); value: (page.g.busy || 0).toFixed(0) + " %"; accent: Theme.gpu; valueSize: 22 }
-                Stat { label: qsTr("Clock"); value: Sys.formatMhz(page.g.curMhz); valueSize: 22 }
-                Stat { label: qsTr("Max clock"); value: Sys.formatMhz(page.g.maxMhz); valueSize: 22 }
+                Stat { label: qsTr("Busy"); value: (page.g.busy || 0).toFixed(0) + " %"; sample: "100 %"; accent: Theme.gpu; valueSize: 22 }
+                Stat { label: qsTr("Clock"); value: Sys.formatMhz(page.g.curMhz); sample: "8.88 GHz"; valueSize: 22 }
+                Stat { label: qsTr("Max clock"); value: Sys.formatMhz(page.g.maxMhz); sample: "8.88 GHz"; valueSize: 22 }
                 Stat {
                     visible: page.g.memMhz > 0
                     label: qsTr("Memory clock")
                     value: Sys.formatMhz(page.g.memMhz)
+                    sample: "88.88 GHz"
                     valueSize: 22
                 }
                 Stat {
                     visible: page.g.tempC >= 0
                     label: qsTr("Temperature")
                     value: (page.g.tempC || 0).toFixed(0) + " °C"
+                    sample: "100 °C"
                     valueSize: 22
                 }
                 Stat {
@@ -73,16 +75,20 @@ ScrollView {
                     value: page.g.powerW >= 0
                         ? page.g.powerW.toFixed(1) + " W" + (page.g.powerLimitW > 0 ? " / " + page.g.powerLimitW.toFixed(0) + " W" : "")
                         : qsTr("unlock to view")
+                    sample: page.g.powerLimitW > 0 ? "888.8 W / " + page.g.powerLimitW.toFixed(0) + " W" : "888.8 W"
                     valueSize: 22
                 }
                 Stat {
                     visible: page.g.fanPct >= 0
                     label: qsTr("Fan")
                     value: (page.g.fanPct || 0).toFixed(0) + " %"
+                    sample: "100 %"
                     valueSize: 22
                 }
-                Stat { label: qsTr("PCI slot"); value: page.g.slot || "–"; valueSize: 22 }
             }
+            // Fixed details on a line of their own, under Busy, so they never
+            // move between the end of the row above and the next line
+            Stat { label: qsTr("PCI slot"); value: page.g.slot || "–"; valueSize: 22 }
         }
 
         Card {

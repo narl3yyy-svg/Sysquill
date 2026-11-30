@@ -48,6 +48,8 @@ class ProcessProxy : public QSortFilterProxyModel
     Q_PROPERTY(bool descending READ descending NOTIFY sortChanged)
     Q_PROPERTY(int count READ count NOTIFY countChanged)
     Q_PROPERTY(int columns READ columns CONSTANT)
+    // Re-sort on every update only while the list is on screen
+    Q_PROPERTY(bool live READ live WRITE setLive NOTIFY liveChanged)
 public:
     explicit ProcessProxy(QObject *parent = nullptr);
 
@@ -59,6 +61,8 @@ public:
     bool descending() const { return sortOrder() == Qt::DescendingOrder; }
     int count() const { return rowCount(); }
     int columns() const { return ProcessModel::ColumnCount; }
+    bool live() const { return dynamicSortFilter(); }
+    void setLive(bool on);
 
     Q_INVOKABLE void sortBy(int column);
     Q_INVOKABLE QString columnTitle(int column) const { return ProcessModel::columnTitle(column); }
@@ -71,6 +75,7 @@ Q_SIGNALS:
     void filterChanged();
     void sortChanged();
     void countChanged();
+    void liveChanged();
 
 protected:
     bool filterAcceptsRow(int sourceRow, const QModelIndex &sourceParent) const override;

@@ -17,6 +17,13 @@
   <categories><category>System</category><category>Monitor</category></categories>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.2.2" date="2026-11-29">
+      <description>
+        <p>The GPU stats keep a steady layout instead of jumping between lines as values
+        change, and the PCI slot sits under Busy. Sysquill is lighter on long runs: data
+        from devices that disappear is dropped, and hidden pages skip their work.</p>
+      </description>
+    </release>
     <release version="0.2.1" date="2026-11-29">
       <description>
         <p>Fixes a crash on computers with an NVIDIA card after Sysquill had been running for

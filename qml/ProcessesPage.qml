@@ -9,6 +9,12 @@ Item {
     property int selectedPid: -1
     readonly property var proc: Sys.processes
 
+    Binding {
+        target: page.proc
+        property: "live"
+        value: page.active
+    }
+
     // Column widths: everything fixed except the command line, which takes the rest
     readonly property var fixedWidths: [210, 70, 104, 76, 92, 100, 100, 66, 70, 92]
     function colWidth(c) {

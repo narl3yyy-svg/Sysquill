@@ -31,7 +31,7 @@ inline QString rate(double b)
 
 inline QString duration(double secs)
 {
-    if (secs < 0)
+    if (secs < 0 || !std::isfinite(secs))
         return QStringLiteral("–");
     const qint64 t = qint64(secs);
     const qint64 d = t / 86400, h = (t % 86400) / 3600, m = (t % 3600) / 60, s = t % 60;
@@ -44,7 +44,8 @@ inline QString duration(double secs)
 
 inline QString mhz(double v)
 {
-    if (v < 0)
+    // QML passes NaN for a value that isn't there yet (before the first reading)
+    if (v < 0 || !std::isfinite(v))
         return QStringLiteral("–");
     if (v >= 1000)
         return QString::number(v / 1000.0, 'f', 2) + QStringLiteral(" GHz");

@@ -38,6 +38,10 @@ qt_add_executable(sysquill
     src/nvml.cpp
     src/nvml.h
     src/snapshot.h
+    src/appident.cpp
+    src/appmodel.cpp
+    src/appmodel.h
+    src/appident.h
     src/history.cpp
     src/history.h
     src/sampler.cpp
@@ -134,6 +138,6 @@ set(CPACK_DEBIAN_PACKAGE_SECTION "utils")
 set(CPACK_DEBIAN_PACKAGE_HOMEPAGE "https://github.com/narl3yyy-svg/Sysquill")
 set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
 set(CPACK_DEBIAN_PACKAGE_DEPENDS
-    "qml6-module-qtquick, qml6-module-qtquick-controls, qml6-module-qtquick-layouts, qml6-module-qtquick-templates, qml6-module-qtquick-window, qml6-module-qtqml-workerscript, qt6-svg-plugins, pkexec | policykit-1, pciutils")
+    "qml6-module-qtcore, qml6-module-qtquick, qml6-module-qtquick-controls, qml6-module-qtquick-layouts, qml6-module-qtquick-templates, qml6-module-qtquick-window, qml6-module-qtqml-workerscript, qt6-svg-plugins, pkexec | policykit-1, pciutils")
 set(CPACK_DEBIAN_PACKAGE_RECOMMENDS "qml6-module-org-kde-desktop, kf6-breeze-icon-theme | breeze-icon-theme")
 include(CPack)

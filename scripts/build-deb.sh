@@ -12,7 +12,7 @@ if [[ "${1:-}" == "--install-deps" ]]; then
         build-essential cmake dpkg-dev file \
         qt6-base-dev qt6-base-dev-tools \
         qt6-declarative-dev qt6-declarative-dev-tools \
-        qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts \
+        qml6-module-qtcore qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts \
         qml6-module-qtquick-templates qml6-module-qtquick-window qml6-module-qtqml-workerscript
 fi
 

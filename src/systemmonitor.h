@@ -2,6 +2,7 @@
 // The "Sys" singleton that QML binds to.
 #pragma once
 
+#include "appmodel.h"
 #include "processmodel.h"
 #include "snapshot.h"
 
@@ -33,6 +34,7 @@ class SystemMonitor : public QObject
     Q_PROPERTY(double cpuMaxMhz READ cpuMaxMhz CONSTANT)
     Q_PROPERTY(QString version READ version CONSTANT)
     Q_PROPERTY(ProcessProxy *processes READ processes CONSTANT)
+    Q_PROPERTY(AppModel *apps READ apps CONSTANT)
     Q_PROPERTY(QVariantList systemInfo MEMBER m_systemInfo NOTIFY systemInfoChanged)  // [{label, value}]
 
     // Live values
@@ -82,6 +84,7 @@ public:
     double cpuMaxMhz() const { return m_cpuMaxMhz; }
     QString version() const;
     ProcessProxy *processes() const { return m_proxy; }
+    AppModel *apps() const { return m_apps; }
     QString helperState() const { return m_helperState; }
     QString helperMessage() const { return m_helperMessage; }
     int interval() const { return m_interval; }
@@ -94,6 +97,8 @@ public:
     Q_INVOKABLE void unlock();
     Q_INVOKABLE void endProcess(int pid);
     Q_INVOKABLE void killProcess(int pid);
+    // Every process of an application; ones that already exited are skipped quietly
+    Q_INVOKABLE void endProcesses(const QVariantList &pids, bool force);
     Q_INVOKABLE QString formatBytes(double v) const;
     Q_INVOKABLE QString formatRate(double v) const;
     Q_INVOKABLE QString formatDuration(double secs) const;
@@ -119,6 +124,7 @@ private:
     Sampler *m_sampler = nullptr;
     ProcessModel *m_model = nullptr;
     ProcessProxy *m_proxy = nullptr;
+    AppModel *m_apps = nullptr;
 
     QString m_hostname, m_osName, m_kernel, m_cpuModel;
     int m_logicalCpus = 1, m_physicalCores = 1;

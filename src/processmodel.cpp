@@ -75,15 +75,24 @@ QHash<int, QByteArray> ProcessModel::roleNames() const
         {KernelRole, "kernel"},
         {HeatRole, "heat"},
         {NumericRole, "numeric"},
+        {RowIdRole, "rowId"},
+        {GroupRole, "isGroup"},
+        {DepthRole, "depth"},
+        {ExpandedRole, "expanded"},
+        {IconRole, "iconName"},
+        {ChildCountRole, "childCount"},
     };
 }
 
 QVariant ProcessModel::data(const QModelIndex &index, int role) const
 {
-    if (!index.isValid() || index.row() >= m_rows.size())
+    if (!index.isValid() || index.row() < 0 || index.row() >= m_rows.size())
         return {};
-    const ProcSample &p = m_rows.at(index.row());
-    const int c = index.column();
+    return cellData(m_rows.at(index.row()), index.column(), role);
+}
+
+QVariant ProcessModel::cellData(const ProcSample &p, int c, int role)
+{
     switch (role) {
     case Qt::DisplayRole:
         switch (c) {
@@ -127,8 +136,30 @@ QVariant ProcessModel::data(const QModelIndex &index, int role) const
         case Gpu: return qBound(0.0, p.gpu / 50.0, 1.0);
         default: return 0.0;
         }
+    case RowIdRole: return QStringLiteral("p:") + QString::number(p.pid);
+    case GroupRole: return false;
+    case DepthRole: return 0;
+    case ExpandedRole: return false;
+    case IconRole: return p.appIcon;
+    case ChildCountRole: return 0;
     }
     return {};
+}
+
+bool ProcessModel::lessThan(const ProcSample &a, const ProcSample &b, int column)
+{
+    const QVariant l = cellData(a, column, SortRole);
+    const QVariant r = cellData(b, column, SortRole);
+    if (l.typeId() == QMetaType::QString) {
+        const int c = QString::localeAwareCompare(l.toString(), r.toString());
+        if (c != 0)
+            return c < 0;
+    } else {
+        const double x = l.toDouble(), y = r.toDouble();
+        if (x != y)
+            return x < y;
+    }
+    return a.pid < b.pid;  // stable tie-breaker so rows don't shuffle
 }
 
 const ProcSample *ProcessModel::byPid(int pid) const
@@ -271,9 +302,11 @@ QString ProcessProxy::commandOfPid(int pid) const
 bool ProcessProxy::filterAcceptsRow(int sourceRow, const QModelIndex &) const
 {
     auto *pm = qobject_cast<const ProcessModel *>(sourceModel());
-    if (!pm)
-        return true;
-    const ProcSample &p = pm->at(sourceRow);
+    return !pm || matches(pm->at(sourceRow));
+}
+
+bool ProcessProxy::matches(const ProcSample &p) const
+{
     if (!m_showKernel && p.kernel)
         return false;
     if (m_filter.isEmpty())

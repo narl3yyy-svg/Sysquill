@@ -36,7 +36,7 @@ follows your Plasma theme, accent colour, fonts and dark mode, and reads `/proc`
 | Page | What it shows |
 |---|---|
 | **Overview** | CPU, memory, GPU and network at a glance, CPU and GPU temperatures, free space and temperature of every drive, the busiest processes, and a system summary (motherboard, BIOS, OS, kernel, desktop, processor, memory, graphics, displays, packages, uptime). |
-| **Processes** | Sortable, searchable table with CPU, memory, disk read/write, GPU, threads, state and full command line. End or force-kill from the toolbar, the context menu or <kbd>Delete</kbd>. |
+| **Processes** | Grouped by app, with each app's icon and the totals of its processes, or as a flat list. Sortable and searchable, with CPU, memory, disk read/write, GPU, threads, state and full command line. End an app or a single process from the toolbar, the context menu or <kbd>Delete</kbd>. |
 | **CPU** | Total and per-thread usage graphs, clock speeds, package temperature and power, load average, process and thread counts. |
 | **Memory** | Usage history, an in-use / cache / free breakdown, and swap. |
 | **Disks** | Every mounted drive with label, UUID, file system, model, type, capacity, temperature, live throughput, active time, and which processes have files open on it. |
@@ -122,6 +122,7 @@ sysquill
 |---|---|
 | **UI** | Qt 6 Quick (QML). Uses the KDE desktop style when available and falls back to Fusion elsewhere. |
 | **Sampler** | One background thread reads the kernel directly: `/proc/stat`, `/proc/meminfo`, `/proc/<pid>/{stat,io,fd,fdinfo}`, `/proc/diskstats`, `/proc/self/mountinfo`, `/proc/net/dev`, and `/sys/class/{hwmon,drm,powercap}`. |
+| **Apps** | Each process is matched to the systemd unit it runs in (`/proc/<pid>/cgroup`); Plasma starts every application in its own unit, and the desktop file with the same id gives its name and icon. |
 | **GPU load** | Per-client DRM statistics in `/proc/<pid>/fdinfo`, the same source `nvtop` and `gputop` use. |
 | **NVIDIA** | NVML (`libnvidia-ml.so.1`, shipped with the driver), loaded in a separate helper process (`sysquill --nvml-worker`) so CUDA never shares memory with the graphics driver drawing the window. Not needed to build or start Sysquill. |
 | **Privileged helper** | Started through `pkexec` only when you unlock; talks to the app over a pipe, one JSON line per request. |

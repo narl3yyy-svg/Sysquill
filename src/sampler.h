@@ -2,6 +2,7 @@
 // Collects everything from /proc and /sys on a worker thread.
 #pragma once
 
+#include "appident.h"
 #include "nvml.h"
 #include "procscan.h"
 #include "snapshot.h"
@@ -27,7 +28,7 @@ public Q_SLOTS:
     void setPaused(bool paused);
     void startHelper();
     void stopHelper();
-    void requestKill(int pid, int sig);
+    void requestKill(int pid, int sig, bool quietIfGone = false);
     void sampleNow();
 
 Q_SIGNALS:
@@ -79,6 +80,7 @@ private:
     bool m_gpuProbed = false;
     QList<GpuStatic> m_gpus;
     Nvml m_nvml;
+    AppResolver m_apps;
 
     QPointer<QProcess> m_helper;
     QString m_helperState = QStringLiteral("off");

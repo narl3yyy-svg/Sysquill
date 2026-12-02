@@ -348,6 +348,13 @@ void Sampler::readProcs(Snapshot &s, double dt)
                 p.name = base;
         }
 
+        if (!p.kernel) {
+            const AppIdentity app = m_apps.forPid(pid, p.startTicks, p.name);
+            p.appKey = app.key;
+            p.appName = app.name;
+            p.appIcon = app.icon;
+        }
+
         PidExtras ex;
         if (!p.kernel) {
             auto it = helperData.constFind(pid);
@@ -432,6 +439,7 @@ void Sampler::readProcs(Snapshot &s, double dt)
     }
     s.procCount = int(s.procs.size());
     m_prevProc.swap(nextPrev);
+    m_apps.endTick();
     m_prevDrm.swap(nextDrm);
 }
 
@@ -1099,7 +1107,7 @@ void Sampler::helperKill(int pid, int sig)
         Q_EMIT killResult(pid, false, o.value(QStringLiteral("err")).toString(tr("The helper did not answer.")));
 }
 
-void Sampler::requestKill(int pid, int sig)
+void Sampler::requestKill(int pid, int sig, bool quietIfGone)
 {
     if (pid <= 1) {
         Q_EMIT killResult(pid, false, tr("Refusing to signal process %1.").arg(pid));
@@ -1111,6 +1119,9 @@ void Sampler::requestKill(int pid, int sig)
     }
     const int err = errno;
     if (err == ESRCH) {
+        // Ending an application: its helpers often exit with the main process
+        if (quietIfGone)
+            return;
         Q_EMIT killResult(pid, false, tr("The process has already exited."));
         return;
     }

@@ -33,6 +33,10 @@ struct ProcSample {
     bool kernel = false;
     quint64 startTicks = 0;
     QVector<quint64> devs;   // filesystems the process has files open on
+    // Application the process belongs to (see appident.h)
+    QString appKey;          // "" = not part of an app or service unit
+    QString appName;         // from the desktop file, may be empty
+    QString appIcon;
 };
 
 struct DiskSample {

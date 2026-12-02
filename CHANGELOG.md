@@ -3,6 +3,19 @@
 All notable changes to Sysquill. Versions follow [semantic versioning](https://semver.org).
 Downloads are on the [releases page](https://github.com/narl3yyy-svg/Sysquill/releases).
 
+## Unreleased
+
+### Added
+- **Processes grouped by app.** The process list shows one row per application with the
+  totals of its processes (CPU, memory, disk, GPU, threads) and its icon; click the arrow
+  or double-click to see the processes inside. Applications are recognised by the systemd
+  unit Plasma starts them in, so helpers, renderers and a terminal's shells count towards
+  the app that started them. Services group by their unit. Search opens the apps that
+  have matching processes.
+- **End app** ends every process of an application at once.
+- **Group by app** can be switched off for the flat list, and Sysquill remembers the
+  choice. The flat list now shows each process's app icon too.
+
 ## 0.2.3 — 2026-12-01
 
 ### Improved

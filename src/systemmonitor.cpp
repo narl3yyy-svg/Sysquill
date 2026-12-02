@@ -138,6 +138,7 @@ SystemMonitor::SystemMonitor(QObject *parent)
     m_model = new ProcessModel(this);
     m_proxy = new ProcessProxy(this);
     m_proxy->setSourceModel(m_model);
+    m_apps = new AppModel(m_proxy, this);
 
     m_thread = new QThread(this);
     m_thread->setObjectName(QStringLiteral("sysquill-sampler"));
@@ -362,6 +363,18 @@ void SystemMonitor::endProcess(int pid)
 void SystemMonitor::killProcess(int pid)
 {
     QMetaObject::invokeMethod(m_sampler, [s = m_sampler, pid] { s->requestKill(pid, SIGKILL); }, Qt::QueuedConnection);
+}
+
+void SystemMonitor::endProcesses(const QVariantList &pids, bool force)
+{
+    QList<int> list;
+    for (const QVariant &v : pids)
+        list.append(v.toInt());
+    const int sig = force ? SIGKILL : SIGTERM;
+    QMetaObject::invokeMethod(m_sampler, [s = m_sampler, list, sig] {
+        for (int pid : list)
+            s->requestKill(pid, sig, true);
+    }, Qt::QueuedConnection);
 }
 
 QString SystemMonitor::formatBytes(double v) const { return fmt::bytes(v); }
@@ -673,5 +686,6 @@ void SystemMonitor::onSnapshot(const Snapshot &s)
 
     m_privileged = s.privileged;
     m_model->update(s.procs);
+    m_apps->update(s.procs);
     Q_EMIT updated();
 }

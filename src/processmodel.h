@@ -13,7 +13,11 @@ class ProcessModel : public QAbstractTableModel
     Q_OBJECT
 public:
     enum Column { Name, Pid, User, Cpu, Memory, DiskRead, DiskWrite, Gpu, Threads, State, Command, ColumnCount };
-    enum Roles { SortRole = Qt::UserRole + 1, PidRole, KernelRole, HeatRole, NumericRole };
+    enum Roles {
+        SortRole = Qt::UserRole + 1, PidRole, KernelRole, HeatRole, NumericRole,
+        // Shared with AppModel so one table delegate serves both views
+        RowIdRole, GroupRole, DepthRole, ExpandedRole, IconRole, ChildCountRole
+    };
 
     explicit ProcessModel(QObject *parent = nullptr);
 
@@ -29,6 +33,10 @@ public:
 
     static QString columnTitle(int column);
     static bool isNumeric(int column);
+    // Text, sort value, colour, ... of one cell for a process
+    static QVariant cellData(const ProcSample &p, int column, int role);
+    // Ascending order of two processes by a column
+    static bool lessThan(const ProcSample &a, const ProcSample &b, int column);
 
 private:
     void rebuildIndex();
@@ -70,6 +78,9 @@ public:
     Q_INVOKABLE QString nameOfPid(int pid) const;
     Q_INVOKABLE QString userOfPid(int pid) const;
     Q_INVOKABLE QString commandOfPid(int pid) const;
+
+    // The search and kernel-thread filter, for one process
+    bool matches(const ProcSample &p) const;
 
 Q_SIGNALS:
     void filterChanged();

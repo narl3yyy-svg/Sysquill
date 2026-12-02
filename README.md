@@ -143,9 +143,9 @@ and tagged versions (`v*`) publish the `.deb` to [Releases](https://github.com/n
 
 ## Latest release
 
-**0.2.3** draws the graphs on the GPU and keeps their history in C++, so Sysquill uses less
-CPU. **0.2.2** keeps the GPU stats steady instead of jumping between lines, and **0.2.1**
-fixed a crash on NVIDIA systems after running for a while.
+**0.2.4** groups the process list by app, with each app's icon and totals and an
+**End app** button. **0.2.3** draws the graphs on the GPU so Sysquill uses less CPU, and
+**0.2.2** keeps the GPU stats steady instead of jumping between lines.
 See the [changelog](CHANGELOG.md) for the full history.
 
 ## License

@@ -3,7 +3,7 @@
 All notable changes to Sysquill. Versions follow [semantic versioning](https://semver.org).
 Downloads are on the [releases page](https://github.com/narl3yyy-svg/Sysquill/releases).
 
-## Unreleased
+## 0.2.4 — 2026-12-01
 
 ### Added
 - **Processes grouped by app.** The process list shows one row per application with the

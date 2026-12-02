@@ -52,8 +52,8 @@ ScrollView {
                     GraphBox {
                         Layout.fillWidth: true
                         Layout.preferredHeight: 120
-                        values: nc.n.rxHistory || []
-                        values2: nc.n.txHistory || []
+                        source: nc.n.historyKey ? nc.n.historyKey + ":rx" : ""
+                        source2: nc.n.historyKey ? nc.n.historyKey + ":tx" : ""
                         color: Theme.rx
                         color2: Theme.tx
                         minAutoMax: 1024

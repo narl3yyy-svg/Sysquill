@@ -3,6 +3,7 @@
 #include "format.h"
 #include "procscan.h"
 #include "sampler.h"
+#include "history.h"
 
 #include <QDate>
 #include <QDir>
@@ -23,40 +24,6 @@
 SystemMonitor *SystemMonitor::s_instance = nullptr;
 
 namespace {
-constexpr int kHistory = 120;
-
-void push(QVector<double> &h, double v)
-{
-    h.append(v);
-    if (h.size() > kHistory)
-        h.remove(0, h.size() - kHistory);
-}
-
-// History of a device that comes and goes (a USB drive, a container's
-// network interface). Every key used this tick is remembered so the ones
-// that disappeared can be dropped, or the tables would keep growing on a
-// long run.
-QVector<double> &history(QHash<QString, QVector<double>> &table, QSet<QString> &used, const QString &key)
-{
-    used.insert(key);
-    return table[key];
-}
-
-void keepOnly(QHash<QString, QVector<double>> &table, const QSet<QString> &used)
-{
-    for (auto it = table.begin(); it != table.end();)
-        it = used.contains(it.key()) ? std::next(it) : table.erase(it);
-}
-
-QVariantList toList(const QVector<double> &h)
-{
-    QVariantList l;
-    l.reserve(h.size());
-    for (double v : h)
-        l.append(v);
-    return l;
-}
-
 QString chipTitle(const QString &chip)
 {
     if (chip == QLatin1String("coretemp") || chip == QLatin1String("k10temp") || chip == QLatin1String("zenpower"))
@@ -164,6 +131,7 @@ SystemMonitor::SystemMonitor(QObject *parent)
     : QObject(parent)
 {
     s_instance = this;
+    m_history = new HistoryStore(this);
     qRegisterMetaType<Snapshot>();
     readStaticInfo();
 
@@ -424,21 +392,21 @@ QString SystemMonitor::debugDump() const
 
 void SystemMonitor::onSnapshot(const Snapshot &s)
 {
-    QSet<QString> usedDisk, usedNet, usedGpu, usedEngine;
+    // Graph series are pushed to m_history; graphs read them by key
+    auto key = [](const char *prefix, const QString &id) { return QLatin1String(prefix) + id; };
 
     // CPU
     m_cpuUsage = s.cpuUsage;
-    push(m_hCpu, s.cpuUsage);
-    m_cpuHistory = toList(m_hCpu);
+    m_history->push(QStringLiteral("cpu"), s.cpuUsage);
     QVariantList cores;
     double mhzSum = 0;
     int mhzN = 0;
     for (int i = 0; i < s.cores.size(); ++i) {
-        QVector<double> &h = m_hCores[i];
-        push(h, s.cores[i].usage);
+        const QString hk = key("core:", QString::number(i));
+        m_history->push(hk, s.cores[i].usage);
         cores.append(QVariantMap{{QStringLiteral("usage"), s.cores[i].usage},
                                  {QStringLiteral("mhz"), s.cores[i].mhz},
-                                 {QStringLiteral("history"), toList(h)}});
+                                 {QStringLiteral("historyKey"), hk}});
         if (s.cores[i].mhz > 0) {
             mhzSum += s.cores[i].mhz;
             ++mhzN;
@@ -470,10 +438,8 @@ void SystemMonitor::onSnapshot(const Snapshot &s)
         {QStringLiteral("swapUsed"), swapUsed},
         {QStringLiteral("swapCached"), double(s.swapCached)},
     };
-    push(m_hMem, total > 0 ? used / total * 100.0 : 0);
-    push(m_hSwap, s.swapTotal > 0 ? swapUsed / double(s.swapTotal) * 100.0 : 0);
-    m_memHistory = toList(m_hMem);
-    m_swapHistory = toList(m_hSwap);
+    m_history->push(QStringLiteral("memory"), total > 0 ? used / total * 100.0 : 0);
+    m_history->push(QStringLiteral("swap"), s.swapTotal > 0 ? swapUsed / double(s.swapTotal) * 100.0 : 0);
 
     QHash<int, const ProcSample *> byPid;
     for (const ProcSample &p : s.procs)
@@ -482,10 +448,9 @@ void SystemMonitor::onSnapshot(const Snapshot &s)
     // Disks
     QVariantList disks;
     for (const DiskSample &d : s.disks) {
-        QVector<double> &hr = history(m_hDisk, usedDisk, d.kname + QStringLiteral(":r"));
-        QVector<double> &hw = history(m_hDisk, usedDisk, d.kname + QStringLiteral(":w"));
-        push(hr, d.readRate);
-        push(hw, d.writeRate);
+        const QString hk = key("disk:", d.kname);
+        m_history->push(hk + QStringLiteral(":r"), d.readRate);
+        m_history->push(hk + QStringLiteral(":w"), d.writeRate);
         QList<const ProcSample *> users;
         for (int pid : d.pids)
             if (const ProcSample *p = byPid.value(pid))
@@ -524,28 +489,24 @@ void SystemMonitor::onSnapshot(const Snapshot &s)
             {QStringLiteral("tempC"), d.tempC},
             {QStringLiteral("rotational"), d.rotational},
             {QStringLiteral("removable"), d.removable},
-            {QStringLiteral("readHistory"), toList(hr)},
-            {QStringLiteral("writeHistory"), toList(hw)},
+            {QStringLiteral("historyKey"), hk},  // + ":r" / ":w"
             {QStringLiteral("processes"), procs},
         });
     }
     m_disks = disks;
     m_diskRead = s.diskRead;
     m_diskWrite = s.diskWrite;
-    push(m_hDiskR, s.diskRead);
-    push(m_hDiskW, s.diskWrite);
-    m_diskReadHistory = toList(m_hDiskR);
-    m_diskWriteHistory = toList(m_hDiskW);
+    m_history->push(QStringLiteral("disks:r"), s.diskRead);
+    m_history->push(QStringLiteral("disks:w"), s.diskWrite);
 
     // Network
     QVariantList nets;
     double rx = 0, tx = 0, rxAll = 0, txAll = 0;
     bool anyPhysical = false;
     for (const NetSample &n : s.nets) {
-        QVector<double> &hr = history(m_hNet, usedNet, n.name + QStringLiteral(":rx"));
-        QVector<double> &ht = history(m_hNet, usedNet, n.name + QStringLiteral(":tx"));
-        push(hr, n.rxRate);
-        push(ht, n.txRate);
+        const QString hk = key("net:", n.name);
+        m_history->push(hk + QStringLiteral(":rx"), n.rxRate);
+        m_history->push(hk + QStringLiteral(":tx"), n.txRate);
         rxAll += n.rxRate;
         txAll += n.txRate;
         if (n.physical) {
@@ -565,17 +526,14 @@ void SystemMonitor::onSnapshot(const Snapshot &s)
             {QStringLiteral("speed"), n.speedMbps},
             {QStringLiteral("physical"), n.physical},
             {QStringLiteral("wireless"), n.wireless},
-            {QStringLiteral("rxHistory"), toList(hr)},
-            {QStringLiteral("txHistory"), toList(ht)},
+            {QStringLiteral("historyKey"), hk},  // + ":rx" / ":tx"
         });
     }
     m_nets = nets;
     m_netRx = anyPhysical ? rx : rxAll;
     m_netTx = anyPhysical ? tx : txAll;
-    push(m_hNetRx, m_netRx);
-    push(m_hNetTx, m_netTx);
-    m_netRxHistory = toList(m_hNetRx);
-    m_netTxHistory = toList(m_hNetTx);
+    m_history->push(QStringLiteral("network:rx"), m_netRx);
+    m_history->push(QStringLiteral("network:tx"), m_netTx);
 
     // Sensors, grouped by chip
     QVariantList groups;
@@ -613,16 +571,16 @@ void SystemMonitor::onSnapshot(const Snapshot &s)
             byPid.insert(p.pid, &p);
         QVariantList gpus;
         for (const GpuSample &g : s.gpus) {
-            QVector<double> &hist = history(m_hGpu, usedGpu, g.slot);
-            push(hist, g.busy);
+            const QString gk = key("gpu:", g.slot);
+            m_history->push(gk, g.busy);
             QVariantList engines;
             for (const EngineSample &e : g.engines) {
-                QVector<double> &h = history(m_hEngine, usedEngine, g.slot + QLatin1Char('|') + e.name);
-                push(h, e.util);
+                const QString ek = gk + QLatin1Char('|') + e.name;
+                m_history->push(ek, e.util);
                 engines.append(QVariantMap{{QStringLiteral("name"), e.name},
                                            {QStringLiteral("label"), engineLabel(e.name)},
                                            {QStringLiteral("util"), e.util},
-                                           {QStringLiteral("history"), toList(h)}});
+                                           {QStringLiteral("historyKey"), ek}});
             }
             QList<GpuProc> gp = g.procs;
             std::sort(gp.begin(), gp.end(), [&byPid](const GpuProc &a, const GpuProc &b) {
@@ -670,7 +628,7 @@ void SystemMonitor::onSnapshot(const Snapshot &s)
                 {QStringLiteral("engines"), engines},
                 {QStringLiteral("processes"), gprocs},
                 {QStringLiteral("processMemory"), anyMem},
-                {QStringLiteral("history"), toList(hist)},
+                {QStringLiteral("historyKey"), gk},
             });
         }
         QStringList names;
@@ -711,10 +669,7 @@ void SystemMonitor::onSnapshot(const Snapshot &s)
         m_topProcesses = top;
     }
 
-    keepOnly(m_hDisk, usedDisk);
-    keepOnly(m_hNet, usedNet);
-    keepOnly(m_hGpu, usedGpu);
-    keepOnly(m_hEngine, usedEngine);
+    m_history->endTick();  // drops series of devices that went away, redraws the graphs
 
     m_privileged = s.privileged;
     m_model->update(s.procs);

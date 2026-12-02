@@ -38,6 +38,8 @@ qt_add_executable(sysquill
     src/nvml.cpp
     src/nvml.h
     src/snapshot.h
+    src/history.cpp
+    src/history.h
     src/sampler.cpp
     src/sampler.h
     src/systemmonitor.cpp

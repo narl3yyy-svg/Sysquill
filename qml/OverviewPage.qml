@@ -46,7 +46,7 @@ ScrollView {
                         }
                     }
                 }
-                GraphBox { Layout.fillWidth: true; Layout.preferredHeight: 90; values: Sys.cpuHistory; color: Theme.cpu; maxValue: 100 }
+                GraphBox { Layout.fillWidth: true; Layout.preferredHeight: 90; source: "cpu"; color: Theme.cpu; maxValue: 100 }
                 Label { text: qsTr("Load %1").arg(Sys.loadAvg.map(v => v.toFixed(2)).join("  ")); color: Theme.muted }
             }
 
@@ -60,7 +60,7 @@ ScrollView {
                     Item { Layout.fillWidth: true }
                     Label { text: Sys.formatBytes(Sys.memory.used) + " / " + Sys.formatBytes(Sys.memory.total) }
                 }
-                GraphBox { Layout.fillWidth: true; Layout.preferredHeight: 90; values: Sys.memHistory; color: Theme.memory; maxValue: 100 }
+                GraphBox { Layout.fillWidth: true; Layout.preferredHeight: 90; source: "memory"; color: Theme.memory; maxValue: 100 }
                 Label {
                     text: Sys.memory.swapTotal > 0
                           ? qsTr("Swap %1 / %2").arg(Sys.formatBytes(Sys.memory.swapUsed)).arg(Sys.formatBytes(Sys.memory.swapTotal))
@@ -90,7 +90,7 @@ ScrollView {
                         }
                     }
                 }
-                GraphBox { Layout.fillWidth: true; Layout.preferredHeight: 90; values: Sys.gpu.history || []; color: Theme.gpu; maxValue: 100 }
+                GraphBox { Layout.fillWidth: true; Layout.preferredHeight: 90; source: Sys.gpu.historyKey || ""; color: Theme.gpu; maxValue: 100 }
                 Label {
                     text: {
                         const parts = []
@@ -164,7 +164,7 @@ ScrollView {
                 }
                 GraphBox {
                     Layout.fillWidth: true; Layout.preferredHeight: 70
-                    values: Sys.netRxHistory; values2: Sys.netTxHistory
+                    source: "network:rx"; source2: "network:tx"
                     color: Theme.rx; color2: Theme.tx; minAutoMax: 1024
                     scaleFormatter: (m) => Sys.formatRate(m)
                 }

@@ -33,7 +33,7 @@ ScrollView {
             GraphBox {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 190
-                values: Sys.memHistory
+                source: "memory"
                 color: Theme.memory
                 maxValue: 100
                 lineWidth: 2
@@ -82,7 +82,7 @@ ScrollView {
                 visible: page.m.swapTotal > 0
                 Layout.fillWidth: true
                 Layout.preferredHeight: 110
-                values: Sys.swapHistory
+                source: "swap"
                 color: Theme.swap
                 maxValue: 100
             }

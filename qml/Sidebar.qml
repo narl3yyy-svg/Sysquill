@@ -88,10 +88,10 @@ Rectangle {
                     grid: false
                     lineWidth: 1.2
                     capacity: 40
-                    values: k === "cpu" ? Sys.cpuHistory : k === "memory" ? Sys.memHistory
-                          : k === "disks" ? Sys.diskReadHistory : k === "network" ? Sys.netRxHistory
-                          : k === "gpu" ? (Sys.gpu.history || []) : []
-                    values2: k === "disks" ? Sys.diskWriteHistory : k === "network" ? Sys.netTxHistory : []
+                    source: k === "cpu" || k === "memory" ? k
+                          : k === "disks" ? "disks:r" : k === "network" ? "network:rx"
+                          : k === "gpu" ? (Sys.gpu.historyKey || "") : ""
+                    source2: k === "disks" ? "disks:w" : k === "network" ? "network:tx" : ""
                     color: k === "cpu" ? Theme.cpu : k === "memory" ? Theme.memory : k === "disks" ? Theme.read
                          : k === "network" ? Theme.rx : Theme.gpu
                     color2: k === "disks" ? Theme.write : Theme.tx

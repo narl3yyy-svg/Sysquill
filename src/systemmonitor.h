@@ -13,6 +13,7 @@
 
 class QQmlEngine;
 class QJSEngine;
+class HistoryStore;
 class QThread;
 class Sampler;
 
@@ -36,7 +37,6 @@ class SystemMonitor : public QObject
 
     // Live values
     Q_PROPERTY(double cpuUsage MEMBER m_cpuUsage NOTIFY updated)
-    Q_PROPERTY(QVariantList cpuHistory MEMBER m_cpuHistory NOTIFY updated)
     Q_PROPERTY(QVariantList cores MEMBER m_cores NOTIFY updated)
     Q_PROPERTY(double cpuMhz MEMBER m_cpuMhz NOTIFY updated)
     Q_PROPERTY(double cpuTemp MEMBER m_cpuTemp NOTIFY updated)
@@ -46,18 +46,12 @@ class SystemMonitor : public QObject
     Q_PROPERTY(int threadCount MEMBER m_threadCount NOTIFY updated)
     Q_PROPERTY(double uptime MEMBER m_uptime NOTIFY updated)
     Q_PROPERTY(QVariantMap memory MEMBER m_memory NOTIFY updated)
-    Q_PROPERTY(QVariantList memHistory MEMBER m_memHistory NOTIFY updated)
-    Q_PROPERTY(QVariantList swapHistory MEMBER m_swapHistory NOTIFY updated)
     Q_PROPERTY(QVariantList disks MEMBER m_disks NOTIFY updated)
     Q_PROPERTY(double diskRead MEMBER m_diskRead NOTIFY updated)
     Q_PROPERTY(double diskWrite MEMBER m_diskWrite NOTIFY updated)
-    Q_PROPERTY(QVariantList diskReadHistory MEMBER m_diskReadHistory NOTIFY updated)
-    Q_PROPERTY(QVariantList diskWriteHistory MEMBER m_diskWriteHistory NOTIFY updated)
     Q_PROPERTY(QVariantList nets MEMBER m_nets NOTIFY updated)
     Q_PROPERTY(double netRx MEMBER m_netRx NOTIFY updated)
     Q_PROPERTY(double netTx MEMBER m_netTx NOTIFY updated)
-    Q_PROPERTY(QVariantList netRxHistory MEMBER m_netRxHistory NOTIFY updated)
-    Q_PROPERTY(QVariantList netTxHistory MEMBER m_netTxHistory NOTIFY updated)
     Q_PROPERTY(QVariantList sensorGroups MEMBER m_sensorGroups NOTIFY updated)
     Q_PROPERTY(int sensorCount MEMBER m_sensorCount NOTIFY updated)
     Q_PROPERTY(QVariantMap gpu MEMBER m_gpu NOTIFY updated)  // the selected GPU
@@ -135,16 +129,13 @@ private:
     QVariantList m_systemInfo;
 
     double m_cpuUsage = 0, m_cpuMhz = -1, m_cpuTemp = -1, m_cpuPower = -1, m_uptime = 0;
-    QVariantList m_cpuHistory, m_cores, m_loadAvg;
+    QVariantList m_cores, m_loadAvg;
     int m_procCount = 0, m_threadCount = 0;
     QVariantMap m_memory;
-    QVariantList m_memHistory, m_swapHistory;
     QVariantList m_disks;
     double m_diskRead = 0, m_diskWrite = 0;
-    QVariantList m_diskReadHistory, m_diskWriteHistory;
     QVariantList m_nets;
     double m_netRx = 0, m_netTx = 0;
-    QVariantList m_netRxHistory, m_netTxHistory;
     QVariantList m_sensorGroups;
     int m_sensorCount = 0;
     QVariantMap m_gpu;
@@ -158,8 +149,5 @@ private:
     int m_interval = 1000;
     bool m_paused = false;
 
-    // History buffers
-    QVector<double> m_hCpu, m_hMem, m_hSwap, m_hDiskR, m_hDiskW, m_hNetRx, m_hNetTx;
-    QHash<int, QVector<double>> m_hCores;
-    QHash<QString, QVector<double>> m_hDisk, m_hNet, m_hEngine, m_hGpu;
+    HistoryStore *m_history = nullptr;  // graph series, read by SparkGraph
 };

@@ -5,8 +5,8 @@ import SysquillUi
 // A framed live graph with an optional scale label in the corner.
 Item {
     id: box
-    property alias values: graph.values
-    property alias values2: graph.values2
+    property alias source: graph.source      // HistoryStore series, e.g. "cpu"
+    property alias source2: graph.source2
     property alias color: graph.color
     property alias color2: graph.color2
     property alias maxValue: graph.maxValue

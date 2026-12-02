@@ -27,7 +27,7 @@ ScrollView {
             GraphBox {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 210
-                values: Sys.cpuHistory
+                source: "cpu"
                 color: Theme.cpu
                 maxValue: 100
                 lineWidth: 2
@@ -70,7 +70,7 @@ ScrollView {
                     delegate: Rectangle {
                         id: coreBox
                         required property int index
-                        readonly property var c: Sys.cores[index] || ({ usage: 0, mhz: -1, history: [] })
+                        readonly property var c: Sys.cores[index] || ({ usage: 0, mhz: -1, historyKey: "" })
                         Layout.fillWidth: true
                         Layout.preferredHeight: 96
                         radius: 8
@@ -89,7 +89,7 @@ ScrollView {
                             SparkGraph {
                                 Layout.fillWidth: true
                                 Layout.fillHeight: true
-                                values: coreBox.c.history
+                                source: coreBox.c.historyKey
                                 color: Theme.cpu
                                 maxValue: 100
                                 capacity: 60

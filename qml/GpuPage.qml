@@ -44,7 +44,7 @@ ScrollView {
             GraphBox {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 170
-                values: page.g.history || []
+                source: page.g.historyKey || ""
                 color: Theme.gpu
                 maxValue: 100
                 lineWidth: 2
@@ -120,7 +120,7 @@ ScrollView {
                 model: (page.g.engines || []).length
                 delegate: RowLayout {
                     required property int index
-                    readonly property var e: (page.g.engines || [])[index] || ({ util: 0, history: [] })
+                    readonly property var e: (page.g.engines || [])[index] || ({ util: 0, historyKey: "" })
                     Layout.fillWidth: true
                     spacing: 14
                     Label { text: e.label || e.name || ""; Layout.preferredWidth: 190; font.weight: Font.DemiBold }
@@ -129,7 +129,7 @@ ScrollView {
                     SparkGraph {
                         Layout.preferredWidth: 220
                         Layout.preferredHeight: 34
-                        values: e.history || []
+                        source: e.historyKey || ""
                         color: Theme.gpu
                         maxValue: 100
                         capacity: 60

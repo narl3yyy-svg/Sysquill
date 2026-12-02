@@ -31,8 +31,8 @@ ScrollView {
             GraphBox {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 130
-                values: Sys.diskReadHistory
-                values2: Sys.diskWriteHistory
+                source: "disks:r"
+                source2: "disks:w"
                 color: Theme.read
                 color2: Theme.write
                 minAutoMax: 1024 * 1024
@@ -91,8 +91,8 @@ ScrollView {
                     GraphBox {
                         Layout.preferredWidth: Math.min(360, page.availableWidth * 0.35)
                         Layout.preferredHeight: 96
-                        values: dc.d.readHistory || []
-                        values2: dc.d.writeHistory || []
+                        source: dc.d.historyKey ? dc.d.historyKey + ":r" : ""
+                        source2: dc.d.historyKey ? dc.d.historyKey + ":w" : ""
                         color: Theme.read
                         color2: Theme.write
                         minAutoMax: 1024 * 1024

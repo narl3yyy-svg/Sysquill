@@ -3,6 +3,16 @@
 All notable changes to Sysquill. Versions follow [semantic versioning](https://semver.org).
 Downloads are on the [releases page](https://github.com/narl3yyy-svg/Sysquill/releases).
 
+## Unreleased
+
+### Improved
+- **Graphs are drawn on the GPU.** Each graph used to be painted into an image on the
+  CPU and uploaded as a new texture every second. They are now built from a few hundred
+  vertices in the Qt Quick scene graph, with the same antialiased lines and fading fill.
+- **Graph data stays in C++.** The history behind every graph lives in one store of
+  fixed-size buffers that the graphs read directly, instead of being copied into new QML
+  lists on every update.
+
 ## 0.2.2 — 2026-11-29
 
 ### Fixed

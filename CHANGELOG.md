@@ -3,7 +3,7 @@
 All notable changes to Sysquill. Versions follow [semantic versioning](https://semver.org).
 Downloads are on the [releases page](https://github.com/narl3yyy-svg/Sysquill/releases).
 
-## Unreleased
+## 0.2.3 — 2026-12-01
 
 ### Improved
 - **Graphs are drawn on the GPU.** Each graph used to be painted into an image on the

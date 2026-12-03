@@ -115,6 +115,7 @@ Q_SIGNALS:
 
 private:
     void onSnapshot(const Snapshot &s);
+    void shutdown();
     void readStaticInfo();
     void rebuildSystemInfo();
 

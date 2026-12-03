@@ -3,6 +3,26 @@
 All notable changes to Sysquill. Versions follow [semantic versioning](https://semver.org).
 Downloads are on the [releases page](https://github.com/narl3yyy-svg/Sysquill/releases).
 
+## Unreleased
+
+### Improved
+- **About half the CPU and less memory.** Side by side with 0.2.4 under the same load,
+  Sysquill and its NVIDIA helper together use about 45% less CPU, and the heap is 37%
+  smaller on the Overview (85 → 54 MB) and 20% smaller on the Processes page.
+- The list of each process's open files (the slowest thing Sysquill reads) is walked
+  every 5 seconds instead of every update; I/O and GPU counters are still read every
+  update. The command line and user of each process are kept the same way.
+- Pages are built the first time they are opened instead of all at startup.
+- The NVIDIA helper reads the values that don't change (name, maximum clock, power limit)
+  about once a minute, and the per-program lists every other update.
+- Sorting the process list compares the values directly instead of through temporary
+  objects.
+
+### Fixed
+- The sampler and everything it held were never freed when Sysquill closed, and the
+  NVIDIA helper was not told to stop. Sampling now stops cleanly while the application
+  is quitting; a leak checker reports nothing left behind.
+
 ## 0.2.4 — 2026-12-01
 
 ### Added

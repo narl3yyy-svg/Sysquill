@@ -74,6 +74,16 @@ private:
     struct ProcLoad { double util = 0; qint64 seenMs = 0; };
     QHash<QString, unsigned long long> m_lastSeen;  // pci slot -> last process sample timestamp
     QHash<QString, QHash<int, ProcLoad>> m_procLoad;  // pci slot -> pid -> latest sample
+    // Values that don't change (one call for the max clock takes over a
+    // millisecond) and the per-program lists, which are asked for every
+    // other reading: per-program load keeps its samples for 3 s anyway.
+    struct DevCache {
+        int reads = 0;
+        QString name;
+        double maxMhz = -1, powerLimitW = -1;
+        QHash<int, qint64> procMem;
+    };
+    QHash<QString, DevCache> m_cache;  // pci slot -> cache
 };
 
 template<typename F>
@@ -148,17 +158,30 @@ Nvml::Reading NvmlLib::read(const QString &pciSlot)
         return r;
     const Api &a = *m_api;
     r.ok = true;
+    DevCache &cache = m_cache[pciSlot];
+    const bool staticTick = cache.reads % 60 == 0;  // name, max clock, power limit: about once a minute
+    const bool procTick = cache.reads % 2 == 0;     // per-program lists: every other reading
+    ++cache.reads;
 
-    char name[96] = {};
-    if (a.name && a.name(d, name, sizeof name) == NVML_SUCCESS)
-        r.name = QString::fromLatin1(name);
+    unsigned int v = 0, period = 0;
+    if (staticTick) {
+        char name[96] = {};
+        if (a.name && a.name(d, name, sizeof name) == NVML_SUCCESS)
+            cache.name = QString::fromLatin1(name);
+        if (a.maxClock && a.maxClock(d, NVML_CLOCK_GRAPHICS, &v) == NVML_SUCCESS)
+            cache.maxMhz = v;
+        if (a.powerLimit && a.powerLimit(d, &v) == NVML_SUCCESS)
+            cache.powerLimitW = v / 1000.0;
+    }
+    r.name = cache.name;
+    r.maxMhz = cache.maxMhz;
+    r.powerLimitW = cache.powerLimitW;
 
     nvmlUtilization_t u{};
     if (a.utilization && a.utilization(d, &u) == NVML_SUCCESS) {
         r.gpuUtil = u.gpu;
         r.memUtil = u.memory;
     }
-    unsigned int v = 0, period = 0;
     if (a.encoder && a.encoder(d, &v, &period) == NVML_SUCCESS)
         r.encUtil = v;
     if (a.decoder && a.decoder(d, &v, &period) == NVML_SUCCESS)
@@ -167,12 +190,8 @@ Nvml::Reading NvmlLib::read(const QString &pciSlot)
         r.curMhz = v;
     if (a.clock && a.clock(d, NVML_CLOCK_MEM, &v) == NVML_SUCCESS)
         r.memMhz = v;
-    if (a.maxClock && a.maxClock(d, NVML_CLOCK_GRAPHICS, &v) == NVML_SUCCESS)
-        r.maxMhz = v;
     if (a.power && a.power(d, &v) == NVML_SUCCESS)
         r.powerW = v / 1000.0;
-    if (a.powerLimit && a.powerLimit(d, &v) == NVML_SUCCESS)
-        r.powerLimitW = v / 1000.0;
     if (a.temperature && a.temperature(d, NVML_TEMPERATURE_GPU, &v) == NVML_SUCCESS)
         r.tempC = v;
     if (a.fan && a.fan(d, &v) == NVML_SUCCESS)
@@ -203,8 +222,13 @@ Nvml::Reading NvmlLib::read(const QString &pciSlot)
             r.procMem[pid] = qMax(r.procMem.value(pid, -1), bytes);
         }
     };
-    listProcs(a.graphicsProcs);
-    listProcs(a.computeProcs);
+    if (procTick) {
+        listProcs(a.graphicsProcs);
+        listProcs(a.computeProcs);
+        cache.procMem = r.procMem;
+    } else {
+        r.procMem = cache.procMem;
+    }
 
     // Per-program load. The driver adds a sample for a process only while it
     // keeps the GPU busy, and less often for short bursts, so the latest
@@ -217,8 +241,9 @@ Nvml::Reading NvmlLib::read(const QString &pciSlot)
             last = (unsigned long long)(nowMs - 2000) * 1000ULL;
         QHash<int, ProcLoad> &loads = m_procLoad[pciSlot];
         unsigned int count = 0;
-        nvmlReturn_t rc = a.procUtil(d, nullptr, &count, last);
-        if ((rc == NVML_ERROR_INSUFFICIENT_SIZE || rc == NVML_SUCCESS) && count > 0) {
+        // On the other readings the samples kept from the last call are reported
+        const nvmlReturn_t rc = procTick ? a.procUtil(d, nullptr, &count, last) : NVML_ERROR_INSUFFICIENT_SIZE;
+        if (procTick && (rc == NVML_ERROR_INSUFFICIENT_SIZE || rc == NVML_SUCCESS) && count > 0) {
             QVector<nvmlProcessUtilizationSample_t> buf(int(count) + 16);
             count = unsigned(buf.size());
             if (a.procUtil(d, buf.data(), &count, last) == NVML_SUCCESS) {

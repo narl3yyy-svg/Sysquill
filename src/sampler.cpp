@@ -295,6 +295,9 @@ void Sampler::readProcs(Snapshot &s, double dt)
 
     m_engineUtil.clear();
     QHash<int, ProcPrev> nextPrev;
+    QHash<int, ProcCache> nextCache;
+    // Re-read slow details about every 5 seconds, whatever the update interval
+    const int refreshTicks = qMax(1, 5000 / qMax(1, m_intervalMs));
     QHash<QString, DrmPrev> nextDrm;
     QSet<QString> seenClients;
     const double ticksAvail = dt * double(m_hz) * double(m_ncpu);
@@ -326,27 +329,41 @@ void Sampler::readProcs(Snapshot &s, double dt)
         p.rss = f[21].toULongLong() * quint64(m_pageSize);
         s.threadCount += p.threads;
 
-        struct stat sb;
-        snprintf(path, sizeof path, "/proc/%d", pid);
-        if (::stat(path, &sb) == 0)
-            p.user = userName(sb.st_uid);
-
-        p.name = comm;
-        if (!p.kernel) {
-            snprintf(path, sizeof path, "/proc/%d/cmdline", pid);
-            QByteArray cl = slurp(path, 32768);
-            const int z = cl.indexOf('\0');
-            const QByteArray argv0 = z >= 0 ? cl.left(z) : cl;
-            while (cl.endsWith('\0'))
-                cl.chop(1);
-            cl.replace('\0', ' ');
-            p.cmdline = QString::fromUtf8(cl);
-            QString base = QString::fromUtf8(argv0);
-            base = base.mid(base.lastIndexOf(QLatin1Char('/')) + 1);
-            // comm is cut to 15 characters; use the full program name when it matches
-            if (comm.size() >= 15 && base.startsWith(comm))
-                p.name = base;
+        // Details that rarely change are read when a process is first seen
+        // and again every few seconds (staggered by pid), not on every tick
+        auto cached = m_procCache.constFind(pid);
+        const bool known = cached != m_procCache.constEnd() && cached->start == p.startTicks;
+        const bool refresh = !known || cached->age >= refreshTicks;
+        ProcCache pc;
+        if (refresh) {
+            pc.start = p.startTicks;
+            pc.age = known ? 0 : pid % refreshTicks;
+            struct stat sb;
+            snprintf(path, sizeof path, "/proc/%d", pid);
+            if (::stat(path, &sb) == 0)
+                pc.user = userName(sb.st_uid);
+            if (!p.kernel) {
+                snprintf(path, sizeof path, "/proc/%d/cmdline", pid);
+                QByteArray cl = slurp(path, 32768);
+                const int z = cl.indexOf('\0');
+                const QByteArray argv0 = z >= 0 ? cl.left(z) : cl;
+                while (cl.endsWith('\0'))
+                    cl.chop(1);
+                cl.replace('\0', ' ');
+                pc.cmdline = QString::fromUtf8(cl);
+                pc.program = QString::fromUtf8(argv0);
+                pc.program = pc.program.mid(pc.program.lastIndexOf(QLatin1Char('/')) + 1);
+            }
+        } else {
+            pc = cached.value();
+            ++pc.age;
         }
+        p.user = pc.user;
+        p.cmdline = pc.cmdline;
+        p.name = comm;
+        // comm is cut to 15 characters; use the full program name when it matches
+        if (comm.size() >= 15 && pc.program.startsWith(comm))
+            p.name = pc.program;
 
         if (!p.kernel) {
             const AppIdentity app = m_apps.forPid(pid, p.startTicks, p.name);
@@ -358,8 +375,24 @@ void Sampler::readProcs(Snapshot &s, double dt)
         PidExtras ex;
         if (!p.kernel) {
             auto it = helperData.constFind(pid);
-            ex = it != helperData.constEnd() ? it.value() : procscan::scanPid(pid);
+            if (it != helperData.constEnd()) {
+                ex = it.value();
+            } else {
+                // I/O and GPU counters every tick (the rates need them); the
+                // list of open files, the slow part, only on a refresh
+                procscan::readIo(pid, &ex);
+                if (refresh) {
+                    procscan::scanFds(pid, &ex, &pc.drmFds);
+                    pc.fdOk = ex.fdOk;
+                    pc.devs = ex.devs;
+                } else {
+                    ex.fdOk = pc.fdOk;
+                    ex.devs = pc.devs;
+                    procscan::readDrm(pid, pc.drmFds, &ex);
+                }
+            }
         }
+        nextCache.insert(pid, pc);
 
         ProcPrev np;
         np.start = p.startTicks;
@@ -439,6 +472,7 @@ void Sampler::readProcs(Snapshot &s, double dt)
     }
     s.procCount = int(s.procs.size());
     m_prevProc.swap(nextPrev);
+    m_procCache.swap(nextCache);
     m_apps.endTick();
     m_prevDrm.swap(nextDrm);
 }

@@ -148,17 +148,27 @@ QVariant ProcessModel::cellData(const ProcSample &p, int c, int role)
 
 bool ProcessModel::lessThan(const ProcSample &a, const ProcSample &b, int column)
 {
-    const QVariant l = cellData(a, column, SortRole);
-    const QVariant r = cellData(b, column, SortRole);
-    if (l.typeId() == QMetaType::QString) {
-        const int c = QString::localeAwareCompare(l.toString(), r.toString());
-        if (c != 0)
-            return c < 0;
-    } else {
-        const double x = l.toDouble(), y = r.toDouble();
-        if (x != y)
-            return x < y;
+    // Compares the fields directly: sorting runs thousands of comparisons per
+    // update, and going through cellData() built two QVariants (and lowercased
+    // two names) for each one
+    auto num = [](double x, double y) { return x < y ? -1 : x > y ? 1 : 0; };
+    int c = 0;
+    switch (column) {
+    case Name: c = a.name.compare(b.name, Qt::CaseInsensitive); break;
+    case Pid: c = num(a.pid, b.pid); break;
+    case User: c = a.user.compare(b.user, Qt::CaseInsensitive); break;
+    case Cpu: c = num(a.cpu, b.cpu); break;
+    case Memory: c = num(double(a.rss), double(b.rss)); break;
+    case DiskRead: c = num(a.readRate, b.readRate); break;
+    case DiskWrite: c = num(a.writeRate, b.writeRate); break;
+    case Gpu: c = num(a.gpu, b.gpu); break;
+    case Threads: c = num(a.threads, b.threads); break;
+    case State: c = a.state == b.state ? 0 : stateName(a.state).compare(stateName(b.state)); break;
+    case Command: c = a.cmdline.compare(b.cmdline, Qt::CaseInsensitive); break;
+    default: break;
     }
+    if (c != 0)
+        return c < 0;
     return a.pid < b.pid;  // stable tie-breaker so rows don't shuffle
 }
 
@@ -317,17 +327,8 @@ bool ProcessProxy::matches(const ProcSample &p) const
 
 bool ProcessProxy::lessThan(const QModelIndex &left, const QModelIndex &right) const
 {
-    const QVariant l = left.data(ProcessModel::SortRole);
-    const QVariant r = right.data(ProcessModel::SortRole);
-    if (l.typeId() == QMetaType::QString) {
-        const int c = QString::localeAwareCompare(l.toString(), r.toString());
-        if (c != 0)
-            return c < 0;
-    } else {
-        const double a = l.toDouble(), b = r.toDouble();
-        if (a != b)
-            return a < b;
-    }
-    // Stable tie-breaker so rows don't shuffle
-    return left.data(ProcessModel::PidRole).toInt() < right.data(ProcessModel::PidRole).toInt();
+    auto *pm = qobject_cast<const ProcessModel *>(sourceModel());
+    if (!pm)
+        return QSortFilterProxyModel::lessThan(left, right);
+    return ProcessModel::lessThan(pm->at(left.row()), pm->at(right.row()), left.column());
 }

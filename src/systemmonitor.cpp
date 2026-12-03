@@ -145,7 +145,6 @@ SystemMonitor::SystemMonitor(QObject *parent)
     m_sampler = new Sampler;
     m_sampler->moveToThread(m_thread);
     connect(m_thread, &QThread::started, m_sampler, &Sampler::start);
-    connect(m_thread, &QThread::finished, m_sampler, &QObject::deleteLater);
     connect(m_sampler, &Sampler::snapshotReady, this, &SystemMonitor::onSnapshot);
     connect(m_sampler, &Sampler::helperStateChanged, this, [this](const QString &st, const QString &msg) {
         m_helperState = st;
@@ -153,18 +152,38 @@ SystemMonitor::SystemMonitor(QObject *parent)
         Q_EMIT helperChanged();
     });
     connect(m_sampler, &Sampler::killResult, this, &SystemMonitor::killFinished);
+    // Stop sampling while the event loops still run: by the time the
+    // application object deletes this monitor, Qt no longer delivers calls
+    // to other threads, and the sampler would be left behind
+    connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, this, &SystemMonitor::shutdown);
     m_thread->start();
 }
 
 SystemMonitor::~SystemMonitor()
 {
-    if (m_thread->isRunning()) {
-        QMetaObject::invokeMethod(m_sampler, &Sampler::stopHelper, Qt::BlockingQueuedConnection);
-        m_thread->quit();
-        m_thread->wait();
-    }
+    shutdown();
     if (s_instance == this)
         s_instance = nullptr;
+}
+
+void SystemMonitor::shutdown()
+{
+    if (!m_sampler)
+        return;
+    // Delete the sampler on its own thread, where its timer and child
+    // processes live, then stop the thread
+    disconnect(m_sampler, nullptr, this, nullptr);
+    if (m_thread->isRunning()) {
+        QMetaObject::invokeMethod(m_sampler, [s = m_sampler] {
+            s->stopHelper();
+            delete s;
+        }, Qt::BlockingQueuedConnection);
+        m_thread->quit();
+        m_thread->wait();
+    } else {
+        delete m_sampler;
+    }
+    m_sampler = nullptr;
 }
 
 SystemMonitor *SystemMonitor::create(QQmlEngine *, QJSEngine *)
@@ -327,6 +346,8 @@ void SystemMonitor::setInterval(int ms)
     if (ms == m_interval)
         return;
     m_interval = ms;
+    if (!m_sampler)
+        return;
     QMetaObject::invokeMethod(m_sampler, [s = m_sampler, ms] { s->setIntervalMs(ms); }, Qt::QueuedConnection);
     Q_EMIT intervalChanged();
 }
@@ -336,6 +357,8 @@ void SystemMonitor::setPaused(bool p)
     if (p == m_paused)
         return;
     m_paused = p;
+    if (!m_sampler)
+        return;
     QMetaObject::invokeMethod(m_sampler, [s = m_sampler, p] { s->setPaused(p); }, Qt::QueuedConnection);
     Q_EMIT pausedChanged();
 }
@@ -352,16 +375,22 @@ void SystemMonitor::setGpuIndex(int i)
 
 void SystemMonitor::unlock()
 {
+    if (!m_sampler)
+        return;
     QMetaObject::invokeMethod(m_sampler, &Sampler::startHelper, Qt::QueuedConnection);
 }
 
 void SystemMonitor::endProcess(int pid)
 {
+    if (!m_sampler)
+        return;
     QMetaObject::invokeMethod(m_sampler, [s = m_sampler, pid] { s->requestKill(pid, SIGTERM); }, Qt::QueuedConnection);
 }
 
 void SystemMonitor::killProcess(int pid)
 {
+    if (!m_sampler)
+        return;
     QMetaObject::invokeMethod(m_sampler, [s = m_sampler, pid] { s->requestKill(pid, SIGKILL); }, Qt::QueuedConnection);
 }
 
@@ -371,6 +400,8 @@ void SystemMonitor::endProcesses(const QVariantList &pids, bool force)
     for (const QVariant &v : pids)
         list.append(v.toInt());
     const int sig = force ? SIGKILL : SIGTERM;
+    if (!m_sampler)
+        return;
     QMetaObject::invokeMethod(m_sampler, [s = m_sampler, list, sig] {
         for (int pid : list)
             s->requestKill(pid, sig, true);

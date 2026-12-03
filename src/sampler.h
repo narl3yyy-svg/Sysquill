@@ -39,6 +39,16 @@ Q_SIGNALS:
 private:
     struct CpuTimes { quint64 idle = 0, total = 0; };
     struct ProcPrev { quint64 start = 0, ticks = 0, rb = 0, wb = 0; bool ioOk = false; };
+    // Per-process details that are re-read only every few seconds
+    struct ProcCache {
+        quint64 start = 0;
+        int age = 0;               // ticks since the last refresh
+        QString user, cmdline;
+        QString program;           // argv[0] without its path
+        bool fdOk = false;
+        QVector<quint64> devs;     // devices of the open files
+        QList<int> drmFds;         // GPU file descriptors, read every tick
+    };
     struct DiskPrev { quint64 rs = 0, ws = 0, ticks = 0; };
     struct DrmPrev { QHash<QString, quint64> ns; QHash<QString, QPair<quint64, quint64>> cycles; };
     struct GpuStatic { bool integrated = false, nvml = false; QString name, driver, card, slot, sysCard; };
@@ -69,6 +79,7 @@ private:
 
     QVector<CpuTimes> m_prevCpu;
     QHash<int, ProcPrev> m_prevProc;
+    QHash<int, ProcCache> m_procCache;
     QHash<QString, DiskPrev> m_prevDisk;
     QHash<QString, QPair<quint64, quint64>> m_prevNet;
     QHash<QString, DrmPrev> m_prevDrm;

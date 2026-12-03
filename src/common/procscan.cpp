@@ -8,6 +8,7 @@
 
 #include <cerrno>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <dirent.h>
 #include <fcntl.h>
@@ -100,26 +101,39 @@ static void parseDrmFdinfo(const QByteArray &info, PidExtras *e, QSet<QString> *
     e->drm.append(c);
 }
 
-PidExtras scanPid(int pid)
+bool readIo(int pid, PidExtras *e)
 {
-    PidExtras e;
-    char path[96];
-
+    char path[48];
     snprintf(path, sizeof path, "/proc/%d/io", pid);
     const QByteArray io = slurp(path, 4096);
-    if (!io.isEmpty()) {
-        for (const QByteArray &line : io.split('\n')) {
-            if (line.startsWith("read_bytes:"))
-                e.readBytes = line.mid(11).trimmed().toULongLong();
-            else if (line.startsWith("write_bytes:"))
-                e.writeBytes = line.mid(12).trimmed().toULongLong();
-        }
-        e.ioOk = true;
+    if (io.isEmpty())
+        return false;
+    for (const QByteArray &line : io.split('\n')) {
+        if (line.startsWith("read_bytes:"))
+            e->readBytes = line.mid(11).trimmed().toULongLong();
+        else if (line.startsWith("write_bytes:"))
+            e->writeBytes = line.mid(12).trimmed().toULongLong();
     }
+    e->ioOk = true;
+    return true;
+}
 
-    QSet<quint64> devs;
+void readDrm(int pid, const QList<int> &drmFds, PidExtras *e)
+{
     QSet<QString> seenClients;
+    char path[64];
+    for (int fd : drmFds) {
+        snprintf(path, sizeof path, "/proc/%d/fdinfo/%d", pid, fd);
+        // An fd that was closed and reused for another file has no drm-driver line and is skipped
+        parseDrmFdinfo(slurp(path, 16384), e, &seenClients);
+    }
+}
+
+bool scanFds(int pid, PidExtras *e, QList<int> *drmFds)
+{
+    QSet<quint64> devs;
     struct stat st;
+    char path[64];
 
     snprintf(path, sizeof path, "/proc/%d/cwd", pid);
     if (::stat(path, &st) == 0)
@@ -127,37 +141,48 @@ PidExtras scanPid(int pid)
 
     snprintf(path, sizeof path, "/proc/%d/fd", pid);
     DIR *d = opendir(path);
-    if (d) {
-        e.fdOk = true;
-        while (dirent *de = readdir(d)) {
-            if (de->d_name[0] < '0' || de->d_name[0] > '9')
-                continue;
-            char fdPath[384];
-            snprintf(fdPath, sizeof fdPath, "/proc/%d/fd/%s", pid, de->d_name);
-            char target[512];
-            const ssize_t n = readlink(fdPath, target, sizeof target - 1);
-            if (n <= 0)
-                continue;
-            target[n] = 0;
-            if (target[0] != '/')
-                continue;  // sockets, pipes, anon inodes
-            if (strncmp(target, "/dev/dri/", 9) == 0) {
-                char infoPath[384];
-                snprintf(infoPath, sizeof infoPath, "/proc/%d/fdinfo/%s", pid, de->d_name);
-                parseDrmFdinfo(slurp(infoPath, 16384), &e, &seenClients);
-                continue;
-            }
-            if (strncmp(target, "/dev/", 5) == 0 || strncmp(target, "/proc/", 6) == 0
-                || strncmp(target, "/sys/", 5) == 0)
-                continue;
-            if (::stat(fdPath, &st) == 0)
-                devs.insert(quint64(st.st_dev));
+    if (!d)
+        return false;
+    QList<int> drm;
+    while (dirent *de = readdir(d)) {
+        if (de->d_name[0] < '0' || de->d_name[0] > '9')
+            continue;
+        char fdPath[384];
+        snprintf(fdPath, sizeof fdPath, "/proc/%d/fd/%s", pid, de->d_name);
+        char target[512];
+        const ssize_t n = readlink(fdPath, target, sizeof target - 1);
+        if (n <= 0)
+            continue;
+        target[n] = 0;
+        if (target[0] != '/')
+            continue;  // sockets, pipes, anon inodes
+        if (strncmp(target, "/dev/dri/", 9) == 0) {
+            drm.append(atoi(de->d_name));
+            continue;
         }
-        closedir(d);
+        if (strncmp(target, "/dev/", 5) == 0 || strncmp(target, "/proc/", 6) == 0
+            || strncmp(target, "/sys/", 5) == 0)
+            continue;
+        if (::stat(fdPath, &st) == 0)
+            devs.insert(quint64(st.st_dev));
     }
-    e.devs.reserve(devs.size());
+    closedir(d);
+    e->fdOk = true;
+    e->devs.clear();
+    e->devs.reserve(devs.size());
     for (quint64 v : std::as_const(devs))
-        e.devs.append(v);
+        e->devs.append(v);
+    if (drmFds)
+        *drmFds = drm;
+    readDrm(pid, drm, e);
+    return true;
+}
+
+PidExtras scanPid(int pid)
+{
+    PidExtras e;
+    readIo(pid, &e);
+    scanFds(pid, &e, nullptr);
     return e;
 }
 

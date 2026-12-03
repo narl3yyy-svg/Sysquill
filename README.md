@@ -127,7 +127,7 @@ sysquill
 | **NVIDIA** | NVML (`libnvidia-ml.so.1`, shipped with the driver), loaded in a separate helper process (`sysquill --nvml-worker`) so CUDA never shares memory with the graphics driver drawing the window. Not needed to build or start Sysquill. |
 | **Privileged helper** | Started through `pkexec` only when you unlock; talks to the app over a pipe, one JSON line per request. |
 | **Graphs** | Drawn straight into the Qt Quick scene graph (lines and fills as GPU geometry, no painted images), reading their history from fixed-size buffers in C++. |
-| **Long runs** | Histories are capped, data from devices that disappear is dropped, and pages that aren't shown skip their work. |
+| **Long runs** | Histories are capped, data from devices that disappear is dropped, pages are built when first opened and skip their work while hidden, and slow details (open files, command lines) are re-read every few seconds instead of every update. Sysquill is checked with AddressSanitizer and LeakSanitizer. |
 
 ## Development
 

@@ -14,6 +14,12 @@ ApplicationWindow {
     color: Theme.window
 
     property int currentPage: 0
+    // Pages opened so far, one bit each: a page is built the first time it is
+    // opened and then kept, so pages never visited cost no memory and don't
+    // update every second
+    property int visitedPages: 1 << currentPage
+    onCurrentPageChanged: visitedPages |= 1 << currentPage
+    function visited(i) { return (visitedPages & (1 << i)) !== 0 }
     property string startPage: ""
     readonly property var pageKeys: ["overview", "processes", "cpu", "memory", "disks", "network", "gpu", "sensors"]
     onStartPageChanged: {
@@ -113,14 +119,14 @@ ApplicationWindow {
             Layout.fillHeight: true
             currentIndex: win.currentPage
 
-            OverviewPage { onNavigate: (i) => win.currentPage = i }
-            ProcessesPage { active: win.currentPage === 1 }
-            CpuPage {}
-            MemoryPage {}
-            DisksPage {}
-            NetworkPage {}
-            GpuPage {}
-            SensorsPage {}
+            Loader { active: win.visited(0); sourceComponent: Component { OverviewPage { onNavigate: (i) => win.currentPage = i } } }
+            Loader { active: win.visited(1); sourceComponent: Component { ProcessesPage { active: win.currentPage === 1 } } }
+            Loader { active: win.visited(2); sourceComponent: Component { CpuPage {} } }
+            Loader { active: win.visited(3); sourceComponent: Component { MemoryPage {} } }
+            Loader { active: win.visited(4); sourceComponent: Component { DisksPage {} } }
+            Loader { active: win.visited(5); sourceComponent: Component { NetworkPage {} } }
+            Loader { active: win.visited(6); sourceComponent: Component { GpuPage {} } }
+            Loader { active: win.visited(7); sourceComponent: Component { SensorsPage {} } }
         }
     }
 

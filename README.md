@@ -143,9 +143,9 @@ and tagged versions (`v*`) publish the `.deb` to [Releases](https://github.com/n
 
 ## Latest release
 
+**0.2.5** uses about half the CPU and less memory, and frees everything when it closes.
 **0.2.4** groups the process list by app, with each app's icon and totals and an
-**End app** button. **0.2.3** draws the graphs on the GPU so Sysquill uses less CPU, and
-**0.2.2** keeps the GPU stats steady instead of jumping between lines.
+**End app** button, and **0.2.3** draws the graphs on the GPU.
 See the [changelog](CHANGELOG.md) for the full history.
 
 ## License

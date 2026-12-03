@@ -17,6 +17,14 @@
   <categories><category>System</category><category>Monitor</category></categories>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.2.5" date="2026-12-02">
+      <description>
+        <p>Sysquill uses about half the CPU and less memory: open files are scanned every
+        few seconds instead of every update, pages are built when first opened, and the
+        NVIDIA helper asks for fixed values less often. Everything is now freed when
+        Sysquill closes.</p>
+      </description>
+    </release>
     <release version="0.2.4" date="2026-12-01">
       <description>
         <p>The process list is grouped by app: one row per application with its icon and

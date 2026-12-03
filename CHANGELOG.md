@@ -3,7 +3,7 @@
 All notable changes to Sysquill. Versions follow [semantic versioning](https://semver.org).
 Downloads are on the [releases page](https://github.com/narl3yyy-svg/Sysquill/releases).
 
-## Unreleased
+## 0.2.5 — 2026-12-02
 
 ### Improved
 - **About half the CPU and less memory.** Side by side with 0.2.4 under the same load,
